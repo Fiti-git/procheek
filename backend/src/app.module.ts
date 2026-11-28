@@ -21,6 +21,7 @@ import { SupportModule } from './modules/support/support.module';
 import { AuditModule } from './modules/audit/audit.module';
 import { SalesModule } from './modules/sales/sales.module';
 import { TrainingModule } from './modules/training/training.module';
+import { AiCoachModule } from './modules/ai-coach/ai-coach.module';
 
 @Module({
   imports: [
@@ -58,6 +59,7 @@ import { TrainingModule } from './modules/training/training.module';
     AuditModule,
     SalesModule,
     TrainingModule,
+    AiCoachModule,
   ],
 })
 export class AppModule {}

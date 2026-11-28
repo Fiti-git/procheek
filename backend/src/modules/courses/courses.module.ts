@@ -2,19 +2,31 @@ import { Logger, Module, OnModuleInit } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { Course } from './course.entity';
 import { CourseModule as CourseModuleEntity } from './course-module.entity';
+import { ModuleBlock } from './module-block.entity';
 import { CoursesService } from './courses.service';
 import { CoursesController } from './courses.controller';
+import { BlocksService } from './blocks.service';
+import { BlocksController } from './blocks.controller';
 import { Enrollment } from '../enrollments/enrollment.entity';
+import { BlockCompletion } from '../enrollments/block-completion.entity';
+import { ModuleCompletion } from '../enrollments/module-completion.entity';
 import { CertificatesModule } from '../certificates/certificates.module';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([Course, CourseModuleEntity, Enrollment]),
+    TypeOrmModule.forFeature([
+      Course,
+      CourseModuleEntity,
+      ModuleBlock,
+      Enrollment,
+      BlockCompletion,
+      ModuleCompletion,
+    ]),
     CertificatesModule,
   ],
-  controllers: [CoursesController],
-  providers: [CoursesService],
-  exports: [CoursesService],
+  controllers: [CoursesController, BlocksController],
+  providers: [CoursesService, BlocksService],
+  exports: [CoursesService, BlocksService],
 })
 export class CoursesModule implements OnModuleInit {
   private readonly logger = new Logger(CoursesModule.name);

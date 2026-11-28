@@ -1,0 +1,204 @@
+import { Injectable, NotFoundException } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
+import { ModuleBlock, BlockType } from './module-block.entity';
+import { CourseModule as CourseModuleEntity } from './course-module.entity';
+import { BlockCompletion } from '../enrollments/block-completion.entity';
+import { Enrollment } from '../enrollments/enrollment.entity';
+import { ModuleCompletion } from '../enrollments/module-completion.entity';
+
+export interface UpsertBlockDto {
+  id?: string;
+  position: number;
+  blockType: BlockType;
+  narrationEs?: string | null;
+  payload: Record<string, unknown>;
+  required?: boolean;
+}
+
+@Injectable()
+export class BlocksService {
+  constructor(
+    @InjectRepository(ModuleBlock)
+    private readonly blocks: Repository<ModuleBlock>,
+    @InjectRepository(CourseModuleEntity)
+    private readonly modules: Repository<CourseModuleEntity>,
+    @InjectRepository(BlockCompletion)
+    private readonly completions: Repository<BlockCompletion>,
+    @InjectRepository(Enrollment)
+    private readonly enrollments: Repository<Enrollment>,
+    @InjectRepository(ModuleCompletion)
+    private readonly moduleCompletions: Repository<ModuleCompletion>,
+  ) {}
+
+  async listForModule(moduleId: string) {
+    return this.blocks.find({
+      where: { moduleId },
+      order: { position: 'ASC' },
+    });
+  }
+
+  async listForStudent(moduleId: string, userId: string) {
+    const blocks = await this.listForModule(moduleId);
+
+    // Find user's active enrollment for this module's course.
+    const module = await this.modules.findOne({ where: { id: moduleId } });
+    if (!module) throw new NotFoundException('Module not found');
+
+    const enrollment = await this.enrollments.findOne({
+      where: { userId, courseId: module.courseId },
+      order: { enrolledAt: 'DESC' },
+    });
+
+    const completions = enrollment
+      ? await this.completions.find({
+          where: { enrollmentId: enrollment.id, moduleId },
+        })
+      : [];
+    const doneIds = new Set(completions.map((c) => c.blockId));
+
+    // Strip correct answers from question payloads when sending to students.
+    const sanitized = blocks.map((b) => {
+      const base = {
+        id: b.id,
+        position: b.position,
+        blockType: b.blockType,
+        narrationEs: b.narrationEs,
+        required: b.required,
+        completed: doneIds.has(b.id),
+      };
+      if (b.blockType === 'question') {
+        const payload = b.payload as {
+          prompt?: string;
+          options?: Array<{ id: string; text: string }>;
+          multi?: boolean;
+        };
+        return {
+          ...base,
+          payload: {
+            prompt: payload.prompt,
+            multi: !!payload.multi,
+            options: (payload.options || []).map((o) => ({
+              id: o.id,
+              text: o.text,
+            })),
+          },
+        };
+      }
+      return { ...base, payload: b.payload };
+    });
+
+    return {
+      blocks: sanitized,
+      enrollmentId: enrollment?.id ?? null,
+      totalBlocks: blocks.length,
+      completedBlocks: doneIds.size,
+    };
+  }
+
+  async upsertBlocks(moduleId: string, incoming: UpsertBlockDto[]) {
+    const module = await this.modules.findOne({ where: { id: moduleId } });
+    if (!module) throw new NotFoundException('Module not found');
+
+    // Simple strategy: wipe existing blocks for module and insert fresh.
+    // Avoids orphan positions and duplicate-id headaches. Block completions
+    // ON DELETE CASCADE will be wiped — admin should know editing a published
+    // lesson resets student progress on it.
+    await this.blocks.delete({ moduleId });
+
+    if (incoming.length === 0) return { count: 0 };
+    const rows = incoming.map((b) =>
+      this.blocks.create({
+        moduleId,
+        position: b.position,
+        blockType: b.blockType,
+        narrationEs: b.narrationEs ?? null,
+        payload: b.payload,
+        required: b.required ?? true,
+      }),
+    );
+    await this.blocks.save(rows);
+    return { count: rows.length };
+  }
+
+  async markComplete(
+    userId: string,
+    blockId: string,
+    result: Record<string, unknown> | null,
+  ) {
+    const block = await this.blocks.findOne({ where: { id: blockId } });
+    if (!block) throw new NotFoundException('Block not found');
+
+    const module = await this.modules.findOne({
+      where: { id: block.moduleId },
+    });
+    if (!module) throw new NotFoundException('Module not found');
+
+    const enrollment = await this.enrollments.findOne({
+      where: { userId, courseId: module.courseId },
+      order: { enrolledAt: 'DESC' },
+    });
+    if (!enrollment) throw new NotFoundException('Not enrolled');
+
+    // Reject incorrect question answers so the block stays incomplete until
+    // the learner picks the right option.
+    if (block.blockType === 'question') {
+      const payload = block.payload as {
+        options?: Array<{ id: string; correct?: boolean }>;
+      };
+      const chosen = (result?.chosen as string | string[]) ?? null;
+      const chosenIds = Array.isArray(chosen) ? chosen : chosen ? [chosen] : [];
+      const correctIds = (payload.options || [])
+        .filter((o) => o.correct)
+        .map((o) => o.id);
+      const allCorrect =
+        chosenIds.length === correctIds.length &&
+        chosenIds.every((id) => correctIds.includes(id));
+      if (!allCorrect) {
+        return { ok: false, correct: false };
+      }
+    }
+
+    const row = this.completions.create({
+      enrollmentId: enrollment.id,
+      blockId,
+      moduleId: block.moduleId,
+      result,
+    });
+    await this.completions
+      .createQueryBuilder()
+      .insert()
+      .values(row)
+      .orIgnore()
+      .execute();
+
+    // If every required block in the module is now complete, mark the whole
+    // module complete in the existing module_completions table, which the
+    // enrollment progress logic already understands.
+    const all = await this.blocks.find({
+      where: { moduleId: block.moduleId, required: true },
+    });
+    const completed = await this.completions.count({
+      where: { enrollmentId: enrollment.id, moduleId: block.moduleId },
+    });
+    const allDone = all.length > 0 && completed >= all.length;
+
+    if (allDone) {
+      await this.moduleCompletions
+        .createQueryBuilder()
+        .insert()
+        .values({
+          enrollmentId: enrollment.id,
+          moduleId: block.moduleId,
+        })
+        .orIgnore()
+        .execute();
+    }
+
+    return {
+      ok: true,
+      correct: true,
+      moduleComplete: allDone,
+    };
+  }
+}

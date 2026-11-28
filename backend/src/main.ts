@@ -17,8 +17,20 @@ import { ValidationPipe } from '@nestjs/common';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule } from './app.module';
 import { SentryExceptionFilter } from './common/sentry.filter';
+import { runSqlMigrations } from './database/run-migrations';
 
 async function bootstrap() {
+  try {
+    const { applied } = await runSqlMigrations();
+    if (applied.length) {
+      // eslint-disable-next-line no-console
+      console.log(`[migrations] applied ${applied.length}: ${applied.join(', ')}`);
+    }
+  } catch (err) {
+    // eslint-disable-next-line no-console
+    console.error('[migrations] failed to apply:', (err as Error).message);
+  }
+
   const app = await NestFactory.create(AppModule, {
     bodyParser: false,
   });
