@@ -12,6 +12,8 @@ export type BlockType =
   | 'find_hazards'
   | 'sorting'
   | 'fill_blank'
+  | 'label_diagram'
+  | 'slider'
   | 'image'
   | 'video'
   | 'callout';
@@ -48,6 +50,8 @@ export class ModuleBlock {
   // find_hazards:    { prompt: string, imageUrl: string, hazards: Array<{ id, x, y, w, h, label }> }  // tap every hazard
   // sorting:         { prompt: string, buckets: Array<{ id, label }>, items: Array<{ id, text, bucketId }> }  // drag items to correct bucket
   // fill_blank:      { prompt: string, segments: Array<{ text?: string, blankId?: string }>, blanks: Array<{ id, answer, options?: string[] }> }
+  // label_diagram:   { prompt: string, imageUrl: string, targets: Array<{ id, x, y, label }>, labels: Array<{ id, text }> }  // drag label->target (target.id === label.id is correct)
+  // slider:          { prompt: string, min: number, max: number, step?: number, unit?: string, answer: number, tolerance?: number }
   @Column({ type: 'jsonb', name: 'payload' })
   payload!: any;
 

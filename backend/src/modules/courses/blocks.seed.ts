@@ -323,6 +323,34 @@ export async function seedNom002Blocks(
       );
       seeded++;
     }
+
+    const hasSlider =
+      (await blocks.count({
+        where: { moduleId: m1.id, blockType: 'slider' },
+      })) > 0;
+    if (!hasSlider) {
+      await blocks.save(
+        blocks.create({
+          moduleId: m1.id,
+          position: 9,
+          blockType: 'slider',
+          required: true,
+          narrationEs:
+            'Estima cada cuántos meses se recomienda revisar los extintores.',
+          payload: {
+            prompt:
+              '¿Cada cuántos meses se recomienda revisar los extintores? (estima)',
+            min: 1,
+            max: 24,
+            step: 1,
+            unit: ' meses',
+            answer: 12,
+            tolerance: 1,
+          },
+        }),
+      );
+      seeded++;
+    }
   }
 
   // Module 2 — legal framework with callout + question.

@@ -12,9 +12,22 @@ export type BlockType =
   | "find_hazards"
   | "sorting"
   | "fill_blank"
+  | "label_diagram"
+  | "slider"
   | "image"
   | "video"
   | "callout";
+
+export interface LabelTarget {
+  id: string;
+  x: number;
+  y: number;
+}
+
+export interface DragLabel {
+  id: string;
+  text: string;
+}
 
 export interface HazardRegion {
   id: string;

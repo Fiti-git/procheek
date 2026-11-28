@@ -121,6 +121,53 @@ export class BlocksService {
           },
         };
       }
+      if (b.blockType === 'label_diagram') {
+        // Keep target positions; shuffle the draggable labels.
+        const payload = b.payload as {
+          prompt?: string;
+          imageUrl?: string;
+          targets?: Array<{ id: string; x: number; y: number; label?: string }>;
+          labels?: Array<{ id: string; text: string }>;
+        };
+        const labels = [...(payload.labels || [])];
+        for (let i = labels.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [labels[i], labels[j]] = [labels[j], labels[i]];
+        }
+        return {
+          ...base,
+          payload: {
+            prompt: payload.prompt,
+            imageUrl: payload.imageUrl,
+            targets: (payload.targets || []).map((t) => ({
+              id: t.id,
+              x: t.x,
+              y: t.y,
+            })),
+            labels,
+          },
+        };
+      }
+      if (b.blockType === 'slider') {
+        // Strip the answer + tolerance; keep the scale.
+        const payload = b.payload as {
+          prompt?: string;
+          min?: number;
+          max?: number;
+          step?: number;
+          unit?: string;
+        };
+        return {
+          ...base,
+          payload: {
+            prompt: payload.prompt,
+            min: payload.min,
+            max: payload.max,
+            step: payload.step,
+            unit: payload.unit,
+          },
+        };
+      }
       if (b.blockType === 'sorting') {
         // Strip the correct bucketId from items and shuffle them.
         const payload = b.payload as {
@@ -331,6 +378,39 @@ export class BlocksService {
         blanks.length > 0 &&
         blanks.every((bl) => norm(answers[bl.id]) === norm(bl.answer));
       if (!allCorrect) {
+        return { ok: false, correct: false };
+      }
+    }
+
+    // Label the diagram: every label must land on its matching target
+    // (a label is correct when its targetId equals its own id).
+    if (block.blockType === 'label_diagram') {
+      const payload = block.payload as {
+        labels?: Array<{ id: string }>;
+      };
+      const labels = payload.labels || [];
+      const placements = (result?.placements as Record<string, string>) ?? {};
+      const allCorrect =
+        labels.length > 0 && labels.every((l) => placements[l.id] === l.id);
+      if (!allCorrect) {
+        return { ok: false, correct: false };
+      }
+    }
+
+    // Slider: the chosen value must be within tolerance of the answer.
+    if (block.blockType === 'slider') {
+      const payload = block.payload as {
+        answer?: number;
+        tolerance?: number;
+      };
+      const answer = Number(payload.answer);
+      const tol = Number(payload.tolerance ?? 0);
+      const value = Number(result?.value);
+      const correct =
+        Number.isFinite(value) &&
+        Number.isFinite(answer) &&
+        Math.abs(value - answer) <= tol;
+      if (!correct) {
         return { ok: false, correct: false };
       }
     }

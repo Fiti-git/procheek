@@ -20,6 +20,8 @@ import {
   FolderInput,
   Pencil,
   Clock,
+  Tag,
+  SlidersHorizontal,
 } from "lucide-react";
 import { cn } from "@/lib/cn";
 import type {
@@ -36,6 +38,8 @@ import type {
   SortItem,
   FillSegment,
   FillBlank,
+  LabelTarget,
+  DragLabel,
 } from "@/lib/block-types";
 
 interface BlockProps {
@@ -1182,6 +1186,234 @@ export function FillBlankBlock({ block, onComplete }: BlockProps) {
   );
 }
 
+// ---- label the diagram (drag labels onto image targets) ----
+export function LabelDiagramBlock({ block, onComplete }: BlockProps) {
+  const prompt = (block.payload.prompt as string) || "";
+  const imageUrl = (block.payload.imageUrl as string) || "";
+  const targets = (block.payload.targets as LabelTarget[]) || [];
+  const labels = (block.payload.labels as DragLabel[]) || [];
+  const [placed, setPlaced] = useState<Record<string, string>>({}); // labelId -> targetId
+  const [dragId, setDragId] = useState<string | null>(null);
+  const [solved, setSolved] = useState(block.completed);
+  const [feedback, setFeedback] = useState<string | null>(null);
+
+  const labelOnTarget = (targetId: string) =>
+    Object.entries(placed).find(([, t]) => t === targetId)?.[0];
+  const unplaced = labels.filter((l) => !placed[l.id]);
+
+  const dropOnTarget = (targetId: string) => {
+    if (solved || !dragId) return;
+    setPlaced((p) => {
+      const next = { ...p };
+      for (const k of Object.keys(next)) if (next[k] === targetId) delete next[k];
+      next[dragId] = targetId;
+      return next;
+    });
+    setDragId(null);
+    setFeedback(null);
+  };
+
+  const submit = async () => {
+    try {
+      const res = await onCompleteReturn(onComplete, { placements: placed });
+      if (res?.correct !== false) {
+        setSolved(true);
+        setFeedback("¡Etiquetas correctas! 🎉");
+      } else {
+        setFeedback("Algunas etiquetas no están en su lugar. Inténtalo de nuevo.");
+      }
+    } catch {
+      setFeedback("Error al enviar. Intenta de nuevo.");
+    }
+  };
+
+  const allPlaced = labels.every((l) => placed[l.id]);
+
+  return (
+    <div className="rounded-xl border border-ink-100 bg-white p-5">
+      <div className="mb-3 flex items-start gap-2">
+        <Tag className="mt-0.5 h-5 w-5 shrink-0 text-brand-500" />
+        <div>
+          <p className="font-medium text-ink-900">{prompt}</p>
+          <p className="mt-0.5 text-xs text-ink-400">
+            Arrastra cada etiqueta al punto correcto de la imagen.
+          </p>
+        </div>
+      </div>
+
+      {/* Image with numbered targets */}
+      <div className="relative overflow-hidden rounded-lg border border-ink-100 bg-ink-50">
+        {imageUrl ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={imageUrl} alt="" className="block w-full select-none" />
+        ) : (
+          <div className="grid aspect-video place-items-center text-sm text-ink-300">
+            (imagen)
+          </div>
+        )}
+        {targets.map((t, i) => {
+          const lid = labelOnTarget(t.id);
+          const label = labels.find((l) => l.id === lid);
+          const correct = solved && lid === t.id;
+          return (
+            <div
+              key={t.id}
+              onDragOver={(e) => e.preventDefault()}
+              onDrop={() => dropOnTarget(t.id)}
+              style={{ left: `${t.x}%`, top: `${t.y}%` }}
+              className={cn(
+                "absolute -translate-x-1/2 -translate-y-1/2 rounded-md border-2 px-2 py-1 text-xs font-medium",
+                label
+                  ? correct
+                    ? "border-emerald-400 bg-emerald-50 text-emerald-800"
+                    : "border-brand-400 bg-white text-ink-800"
+                  : "border-dashed border-brand-400 bg-white/80 text-brand-600",
+              )}
+            >
+              {label ? label.text : i + 1}
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Draggable labels */}
+      {unplaced.length > 0 && (
+        <div className="mt-3 flex flex-wrap gap-2">
+          {unplaced.map((l) => (
+            <button
+              key={l.id}
+              type="button"
+              draggable={!solved}
+              onDragStart={() => setDragId(l.id)}
+              className="cursor-grab rounded-lg border border-ink-200 bg-white px-3 py-1.5 text-sm text-ink-800 active:cursor-grabbing"
+            >
+              {l.text}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {feedback && (
+        <div
+          className={cn(
+            "mt-3 rounded-lg p-3 text-sm font-medium",
+            solved ? "bg-emerald-50 text-emerald-800" : "bg-red-50 text-red-700",
+          )}
+        >
+          {feedback}
+        </div>
+      )}
+
+      {!solved && (
+        <button
+          type="button"
+          onClick={submit}
+          disabled={!allPlaced}
+          className="mt-4 rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-40 hover:bg-brand-700"
+        >
+          Verificar etiquetas
+        </button>
+      )}
+    </div>
+  );
+}
+
+// ---- slider / estimate ----
+export function SliderBlock({ block, onComplete }: BlockProps) {
+  const prompt = (block.payload.prompt as string) || "";
+  const min = (block.payload.min as number) ?? 0;
+  const max = (block.payload.max as number) ?? 100;
+  const step = (block.payload.step as number) ?? 1;
+  const unit = (block.payload.unit as string) || "";
+  const [value, setValue] = useState<number>(Math.round((min + max) / 2));
+  const [solved, setSolved] = useState(block.completed);
+  const [feedback, setFeedback] = useState<{
+    correct: boolean;
+    msg: string;
+  } | null>(null);
+
+  const submit = async () => {
+    try {
+      const res = await onCompleteReturn(onComplete, { value });
+      const correct = res?.correct !== false;
+      if (correct) {
+        setSolved(true);
+        setFeedback({ correct: true, msg: "¡Correcto! 🎉" });
+      } else {
+        setFeedback({
+          correct: false,
+          msg: "No es el valor correcto. Ajusta e inténtalo de nuevo.",
+        });
+      }
+    } catch {
+      setFeedback({ correct: false, msg: "Error al enviar. Intenta de nuevo." });
+    }
+  };
+
+  return (
+    <div className="rounded-xl border border-ink-100 bg-white p-5">
+      <div className="mb-4 flex items-start gap-2">
+        <SlidersHorizontal className="mt-0.5 h-5 w-5 shrink-0 text-brand-500" />
+        <p className="font-medium text-ink-900">{prompt}</p>
+      </div>
+
+      <div className="mb-2 text-center">
+        <span className="text-3xl font-bold text-brand-700 tabular-nums">
+          {value}
+        </span>
+        {unit && <span className="ml-1 text-sm text-ink-500">{unit}</span>}
+      </div>
+
+      <input
+        type="range"
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        disabled={solved}
+        onChange={(e) => {
+          setValue(Number(e.target.value));
+          setFeedback(null);
+        }}
+        className="w-full accent-brand-600"
+      />
+      <div className="mt-1 flex justify-between text-xs text-ink-400">
+        <span>
+          {min}
+          {unit}
+        </span>
+        <span>
+          {max}
+          {unit}
+        </span>
+      </div>
+
+      {feedback && (
+        <div
+          className={cn(
+            "mt-3 rounded-lg p-3 text-sm font-medium",
+            feedback.correct
+              ? "bg-emerald-50 text-emerald-800"
+              : "bg-red-50 text-red-700",
+          )}
+        >
+          {feedback.msg}
+        </div>
+      )}
+
+      {!solved && (
+        <button
+          type="button"
+          onClick={submit}
+          className="mt-4 rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700"
+        >
+          Confirmar valor
+        </button>
+      )}
+    </div>
+  );
+}
+
 // Helper: onComplete may be fire-and-forget; wrap so QuestionBlock can read
 // the correctness result the backend returns.
 async function onCompleteReturn(
@@ -1218,6 +1450,10 @@ export function BlockRenderer({ block, onComplete }: BlockProps) {
       return <SortingBlock block={block} onComplete={onComplete} />;
     case "fill_blank":
       return <FillBlankBlock block={block} onComplete={onComplete} />;
+    case "label_diagram":
+      return <LabelDiagramBlock block={block} onComplete={onComplete} />;
+    case "slider":
+      return <SliderBlock block={block} onComplete={onComplete} />;
     case "image": {
       const url = (block.payload.url as string) || "";
       // eslint-disable-next-line @next/next/no-img-element
