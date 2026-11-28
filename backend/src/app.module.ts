@@ -29,6 +29,7 @@ import { AiAuthoringModule } from './modules/ai-authoring/ai-authoring.module';
 import { AiPolicyModule } from './modules/ai-policy/ai-policy.module';
 import { AiPracticeModule } from './modules/ai-practice/ai-practice.module';
 import { AiNudgeModule } from './modules/ai-nudge/ai-nudge.module';
+import { AiStudyPlanModule } from './modules/ai-study-plan/ai-study-plan.module';
 
 @Module({
   imports: [
@@ -74,6 +75,7 @@ import { AiNudgeModule } from './modules/ai-nudge/ai-nudge.module';
     AiPolicyModule,
     AiPracticeModule,
     AiNudgeModule,
+    AiStudyPlanModule,
   ],
 })
 export class AppModule {}

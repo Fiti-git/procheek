@@ -22,6 +22,7 @@ import {
   ShieldCheck,
   KeyRound,
   Bot,
+  Route,
 } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { getCurrentUser, type CurrentUser } from "@/lib/api";
@@ -34,6 +35,7 @@ type NavItem = {
 
 const complianceItems: NavItem[] = [
   { href: "/dashboard/courses", label: "Cursos", icon: BookOpen },
+  { href: "/dashboard/study-plan", label: "Mi ruta", icon: Route },
   { href: "/dashboard/certificates", label: "Certificados", icon: Award },
   { href: "/dashboard/library", label: "Biblioteca", icon: Library },
   { href: "/dashboard/team", label: "Equipo", icon: Users },
