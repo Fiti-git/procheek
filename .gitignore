@@ -51,3 +51,25 @@ coursekit-*.png
 reference-*.png
 
 
+
+# ===== Test / debug artifacts (keep on disk, out of git) =====
+# Loose screenshots at repo root
+/*.png
+# Verification videos/audio + demo outputs
+/demo-videos/
+backend/tts-test.mp3
+*.webm
+# UAT / guide pipeline (generated scripts, screenshots, outputs)
+/guide/
+# Reports and matrices
+qa-report.md
+acl-matrix.json
+page-matrix.json
+primary-actions.json
+# Archives and build tarballs
+*.rar
+*.tar.gz
+# Observation/scratch folders
+/Client_observetion/
+# Local backend run log
+backend/tmp-backend.log
