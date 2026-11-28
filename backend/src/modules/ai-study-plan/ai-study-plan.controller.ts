@@ -12,4 +12,10 @@ export class AiStudyPlanController {
   async me(@Req() req: any) {
     return this.svc.forUser(req.user?.userId);
   }
+
+  // Student: certificate countdown — how close to each DC-3.
+  @Get('certificate-progress')
+  async certificateProgress(@Req() req: any) {
+    return this.svc.certificateProgress(req.user?.userId);
+  }
 }

@@ -53,6 +53,64 @@ export class AiStudyPlanService {
     private readonly usage: AiUsageService,
   ) {}
 
+  /**
+   * How close the student is to each certificate: remaining lessons per
+   * in-progress course + an overall "closest" summary for the countdown.
+   */
+  async certificateProgress(userId: string) {
+    const enrs = await this.enrollments.find({ where: { userId } });
+    const items: {
+      courseId: string;
+      courseCode: string;
+      courseTitle: string;
+      totalLessons: number;
+      doneLessons: number;
+      remainingLessons: number;
+      pct: number;
+      earned: boolean;
+    }[] = [];
+
+    for (const e of enrs) {
+      const course = await this.courses.findOne({ where: { id: e.courseId } });
+      if (!course) continue;
+      const mods = await this.modules.find({
+        where: { courseId: e.courseId },
+        order: { position: 'ASC' },
+      });
+      if (mods.length === 0) continue;
+      const lessonMods = mods.slice(0, Math.max(0, mods.length - 1)); // last = exam
+      const comp = await this.completions.find({
+        where: { enrollmentId: e.id, moduleId: In(lessonMods.map((m) => m.id)) },
+      });
+      const done = new Set(comp.map((c) => c.moduleId));
+      const earned = (e.progressPct ?? 0) >= 100;
+      const doneLessons = earned ? lessonMods.length : done.size;
+      const total = lessonMods.length || 1;
+      items.push({
+        courseId: e.courseId,
+        courseCode: course.code ?? '',
+        courseTitle: course.titleEs,
+        totalLessons: lessonMods.length,
+        doneLessons,
+        remainingLessons: Math.max(0, lessonMods.length - doneLessons),
+        pct: Math.round((doneLessons / total) * 100),
+        earned,
+      });
+    }
+
+    // The closest-to-done, not-yet-earned course drives the headline countdown.
+    const inProgress = items
+      .filter((i) => !i.earned)
+      .sort((a, b) => b.pct - a.pct);
+    const closest = inProgress[0] ?? null;
+
+    return {
+      earnedCount: items.filter((i) => i.earned).length,
+      closest,
+      items,
+    };
+  }
+
   async forUser(userId: string): Promise<StudyPlan> {
     const enrs = await this.enrollments.find({ where: { userId } });
 
