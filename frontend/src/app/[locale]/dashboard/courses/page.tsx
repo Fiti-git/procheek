@@ -13,6 +13,7 @@ import { useToast } from "@/components/ui/Toast";
 import { RoleGate } from "@/components/RoleGate";
 import { LearnerStatsBar } from "@/components/LearnerStatsBar";
 import { ResumeBanner } from "@/components/ResumeBanner";
+import { NudgeBanner } from "@/components/NudgeBanner";
 
 type EnrollmentRow = {
   id: string;
@@ -133,6 +134,8 @@ function MyCoursesPageInner() {
           Consulta tu avance y descarga certificados DC-3.
         </p>
       </div>
+
+      <NudgeBanner />
 
       <LearnerStatsBar />
 
