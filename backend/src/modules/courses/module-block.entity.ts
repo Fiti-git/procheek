@@ -14,6 +14,7 @@ export type BlockType =
   | 'fill_blank'
   | 'label_diagram'
   | 'slider'
+  | 'interactive_video'
   | 'image'
   | 'video'
   | 'callout';
@@ -52,6 +53,7 @@ export class ModuleBlock {
   // fill_blank:      { prompt: string, segments: Array<{ text?: string, blankId?: string }>, blanks: Array<{ id, answer, options?: string[] }> }
   // label_diagram:   { prompt: string, imageUrl: string, targets: Array<{ id, x, y, label }>, labels: Array<{ id, text }> }  // drag label->target (target.id === label.id is correct)
   // slider:          { prompt: string, min: number, max: number, step?: number, unit?: string, answer: number, tolerance?: number }
+  // interactive_video: { videoUrl: string, checkpoints: Array<{ id, atSeconds, prompt, options: Array<{ id, text, correct }> }> }
   @Column({ type: 'jsonb', name: 'payload' })
   payload!: any;
 

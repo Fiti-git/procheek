@@ -14,6 +14,7 @@ export type BlockType =
   | "fill_blank"
   | "label_diagram"
   | "slider"
+  | "interactive_video"
   | "image"
   | "video"
   | "callout";
@@ -27,6 +28,13 @@ export interface LabelTarget {
 export interface DragLabel {
   id: string;
   text: string;
+}
+
+export interface VideoCheckpoint {
+  id: string;
+  atSeconds: number;
+  prompt: string;
+  options: QuestionOption[];
 }
 
 export interface HazardRegion {

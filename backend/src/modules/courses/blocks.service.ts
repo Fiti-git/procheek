@@ -121,6 +121,33 @@ export class BlocksService {
           },
         };
       }
+      if (b.blockType === 'interactive_video') {
+        // Strip the `correct` flag from each checkpoint's options.
+        const payload = b.payload as {
+          videoUrl?: string;
+          checkpoints?: Array<{
+            id: string;
+            atSeconds: number;
+            prompt: string;
+            options: Array<{ id: string; text: string }>;
+          }>;
+        };
+        return {
+          ...base,
+          payload: {
+            videoUrl: payload.videoUrl,
+            checkpoints: (payload.checkpoints || []).map((c) => ({
+              id: c.id,
+              atSeconds: c.atSeconds,
+              prompt: c.prompt,
+              options: (c.options || []).map((o) => ({
+                id: o.id,
+                text: o.text,
+              })),
+            })),
+          },
+        };
+      }
       if (b.blockType === 'label_diagram') {
         // Keep target positions; shuffle the draggable labels.
         const payload = b.payload as {
@@ -411,6 +438,28 @@ export class BlocksService {
         Number.isFinite(answer) &&
         Math.abs(value - answer) <= tol;
       if (!correct) {
+        return { ok: false, correct: false };
+      }
+    }
+
+    // Interactive video: every checkpoint's chosen option must be correct.
+    if (block.blockType === 'interactive_video') {
+      const payload = block.payload as {
+        checkpoints?: Array<{
+          id: string;
+          options: Array<{ id: string; correct?: boolean }>;
+        }>;
+      };
+      const checkpoints = payload.checkpoints || [];
+      const chosen =
+        (result?.checkpointAnswers as Record<string, string>) ?? {};
+      const allCorrect =
+        checkpoints.length > 0 &&
+        checkpoints.every((c) => {
+          const correctId = (c.options || []).find((o) => o.correct)?.id;
+          return correctId && chosen[c.id] === correctId;
+        });
+      if (!allCorrect) {
         return { ok: false, correct: false };
       }
     }

@@ -110,6 +110,7 @@ export default function LearnPage({
     "fill_blank",
     "label_diagram",
     "slider",
+    "interactive_video",
   ]);
   const requiredInteractive = requiredBlocks.filter((b) =>
     interactiveTypes.has(b.blockType),

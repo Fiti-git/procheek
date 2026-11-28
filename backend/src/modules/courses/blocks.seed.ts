@@ -351,6 +351,55 @@ export async function seedNom002Blocks(
       );
       seeded++;
     }
+
+    const hasIntVideo =
+      (await blocks.count({
+        where: { moduleId: m1.id, blockType: 'interactive_video' },
+      })) > 0;
+    if (!hasIntVideo) {
+      await blocks.save(
+        blocks.create({
+          moduleId: m1.id,
+          position: 10,
+          blockType: 'interactive_video',
+          required: true,
+          narrationEs:
+            'Mira el video y responde las preguntas cuando se detenga.',
+          payload: {
+            // Public sample video (replace with a real safety video in prod).
+            videoUrl:
+              'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4',
+            checkpoints: [
+              {
+                id: 'cp1',
+                atSeconds: 4,
+                prompt:
+                  'Antes de combatir un fuego, ¿qué debes hacer primero?',
+                options: [
+                  { id: 'a', text: 'Dar la voz de alarma', correct: true },
+                  { id: 'b', text: 'Buscar tus pertenencias', correct: false },
+                ],
+              },
+              {
+                id: 'cp2',
+                atSeconds: 8,
+                prompt:
+                  'Si el fuego es grande e incontrolable, ¿qué haces?',
+                options: [
+                  { id: 'a', text: 'Intentar apagarlo solo', correct: false },
+                  {
+                    id: 'b',
+                    text: 'Evacuar y llamar a los bomberos',
+                    correct: true,
+                  },
+                ],
+              },
+            ],
+          },
+        }),
+      );
+      seeded++;
+    }
   }
 
   // Module 2 — legal framework with callout + question.

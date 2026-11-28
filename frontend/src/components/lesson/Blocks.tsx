@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Check,
   Info,
@@ -22,6 +22,8 @@ import {
   Clock,
   Tag,
   SlidersHorizontal,
+  Film,
+  Play,
 } from "lucide-react";
 import { cn } from "@/lib/cn";
 import type {
@@ -40,6 +42,7 @@ import type {
   FillBlank,
   LabelTarget,
   DragLabel,
+  VideoCheckpoint,
 } from "@/lib/block-types";
 
 interface BlockProps {
@@ -1414,6 +1417,149 @@ export function SliderBlock({ block, onComplete }: BlockProps) {
   );
 }
 
+// ---- interactive video (pause-and-answer at checkpoints) ----
+export function InteractiveVideoBlock({ block, onComplete }: BlockProps) {
+  const videoUrl = (block.payload.videoUrl as string) || "";
+  const checkpoints = ([...(block.payload.checkpoints as VideoCheckpoint[]) || []]).sort(
+    (a, b) => a.atSeconds - b.atSeconds,
+  );
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const [answered, setAnswered] = useState<Record<string, string>>({});
+  const [active, setActive] = useState<VideoCheckpoint | null>(null);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [wrong, setWrong] = useState(false);
+  const [done, setDone] = useState(block.completed);
+
+  // Watch playback; pause at the next unanswered checkpoint.
+  useEffect(() => {
+    const v = videoRef.current;
+    if (!v) return;
+    const onTime = () => {
+      if (active) return;
+      const next = checkpoints.find(
+        (c) => !answered[c.id] && v.currentTime >= c.atSeconds,
+      );
+      if (next) {
+        v.pause();
+        setActive(next);
+        setSelected(null);
+        setWrong(false);
+      }
+    };
+    v.addEventListener("timeupdate", onTime);
+    return () => v.removeEventListener("timeupdate", onTime);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active, answered]);
+
+  const submitCheckpoint = () => {
+    if (!active || !selected) return;
+    const correct = active.options.find((o) => o.id === selected)?.correct;
+    if (!correct) {
+      setWrong(true);
+      return;
+    }
+    const nextAnswered = { ...answered, [active.id]: selected };
+    setAnswered(nextAnswered);
+    setActive(null);
+    setWrong(false);
+    // Resume playback.
+    videoRef.current?.play().catch(() => {});
+    // When all checkpoints are answered, mark the block complete.
+    if (
+      checkpoints.length > 0 &&
+      checkpoints.every((c) => nextAnswered[c.id]) &&
+      !done
+    ) {
+      setDone(true);
+      onComplete({ checkpointAnswers: nextAnswered });
+    }
+  };
+
+  return (
+    <div className="rounded-xl border border-ink-100 bg-white p-5">
+      <div className="mb-3 flex items-start gap-2">
+        <Film className="mt-0.5 h-5 w-5 shrink-0 text-brand-500" />
+        <div>
+          <p className="font-medium text-ink-900">Video interactivo</p>
+          <p className="mt-0.5 text-xs text-ink-400">
+            El video se detendrá para hacerte preguntas. Respóndelas para
+            continuar.
+          </p>
+        </div>
+      </div>
+
+      <div className="relative overflow-hidden rounded-lg bg-black">
+        {videoUrl ? (
+          <video
+            ref={videoRef}
+            src={videoUrl}
+            controls={!active}
+            playsInline
+            className="block w-full"
+          />
+        ) : (
+          <div className="grid aspect-video place-items-center text-sm text-ink-400">
+            <span className="flex items-center gap-2">
+              <Play className="h-5 w-5" /> (video)
+            </span>
+          </div>
+        )}
+
+        {/* Checkpoint question overlay */}
+        {active && (
+          <div className="absolute inset-0 grid place-items-center bg-black/70 p-4">
+            <div className="w-full max-w-md rounded-xl bg-white p-5">
+              <p className="mb-3 font-medium text-ink-900">{active.prompt}</p>
+              <div className="space-y-2">
+                {active.options.map((o) => (
+                  <button
+                    key={o.id}
+                    type="button"
+                    onClick={() => {
+                      setSelected(o.id);
+                      setWrong(false);
+                    }}
+                    className={cn(
+                      "w-full rounded-lg border-2 px-4 py-2.5 text-left text-sm transition-all",
+                      selected === o.id
+                        ? "border-brand-400 bg-brand-50"
+                        : "border-ink-100 hover:border-ink-200",
+                    )}
+                  >
+                    {o.text}
+                  </button>
+                ))}
+              </div>
+              {wrong && (
+                <div className="mt-3 rounded-lg bg-red-50 p-2 text-sm text-red-700">
+                  No es correcto. Inténtalo de nuevo.
+                </div>
+              )}
+              <button
+                type="button"
+                onClick={submitCheckpoint}
+                disabled={!selected}
+                className="mt-4 w-full rounded-lg bg-brand-600 py-2 text-sm font-medium text-white disabled:opacity-40 hover:bg-brand-700"
+              >
+                Responder y continuar
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      <div className="mt-2 text-xs text-ink-400">
+        Puntos de control: {Object.keys(answered).length}/{checkpoints.length}
+        {done && (
+          <span className="ml-2 font-medium text-emerald-600">
+            ¡Completado! 🎉
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
+
 // Helper: onComplete may be fire-and-forget; wrap so QuestionBlock can read
 // the correctness result the backend returns.
 async function onCompleteReturn(
@@ -1454,6 +1600,8 @@ export function BlockRenderer({ block, onComplete }: BlockProps) {
       return <LabelDiagramBlock block={block} onComplete={onComplete} />;
     case "slider":
       return <SliderBlock block={block} onComplete={onComplete} />;
+    case "interactive_video":
+      return <InteractiveVideoBlock block={block} onComplete={onComplete} />;
     case "image": {
       const url = (block.payload.url as string) || "";
       // eslint-disable-next-line @next/next/no-img-element
