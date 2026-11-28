@@ -7,9 +7,30 @@ export type BlockType =
   | "question"
   | "ordering"
   | "flashcard_deck"
+  | "matching"
+  | "scenario"
   | "image"
   | "video"
   | "callout";
+
+export interface MatchingColumnItem {
+  id: string;
+  text: string;
+}
+
+export interface ScenarioOption {
+  id: string;
+  text: string;
+  feedback?: string;
+  next?: string | null; // next step id, or null/absent = terminal
+  outcome?: "good" | "bad";
+}
+
+export interface ScenarioStep {
+  id: string;
+  text: string;
+  options: ScenarioOption[];
+}
 
 export interface OrderingItem {
   id: string;

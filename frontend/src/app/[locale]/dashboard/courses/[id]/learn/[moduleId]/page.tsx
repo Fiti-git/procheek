@@ -103,6 +103,8 @@ export default function LearnPage({
     "question",
     "ordering",
     "flashcard_deck",
+    "matching",
+    "scenario",
   ]);
   const requiredInteractive = requiredBlocks.filter((b) =>
     interactiveTypes.has(b.blockType),

@@ -7,6 +7,8 @@ export type BlockType =
   | 'question'
   | 'ordering'
   | 'flashcard_deck'
+  | 'matching'
+  | 'scenario'
   | 'image'
   | 'video'
   | 'callout';
@@ -38,6 +40,8 @@ export class ModuleBlock {
   // question:        { prompt: string, options: Array<{ id, text, correct, explanation }>, multi?: boolean }
   // ordering:        { prompt: string, items: Array<{ id, text }> }  // stored in CORRECT order
   // flashcard_deck:  { title?: string, cards: Array<{ id, front, back }> }  // review, non-graded
+  // matching:        { prompt: string, pairs: Array<{ id, left, right }> }  // match left->right
+  // scenario:        { prompt: string, steps: Array<{ id, text, options: Array<{ id, text, feedback, next?: stepId|null, outcome?: 'good'|'bad' }> }>, startStepId: string }
   @Column({ type: 'jsonb', name: 'payload' })
   payload!: any;
 

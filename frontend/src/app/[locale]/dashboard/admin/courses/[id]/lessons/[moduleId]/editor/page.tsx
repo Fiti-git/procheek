@@ -17,6 +17,11 @@ import {
   Layers,
   ListOrdered,
   MousePointerClick,
+  Link2,
+  GitBranch,
+  Sparkles,
+  Loader2,
+  X,
 } from "lucide-react";
 import { apiGet, apiPost } from "@/lib/api";
 import { cn } from "@/lib/cn";
@@ -100,6 +105,40 @@ const BLOCK_PRESETS: {
       ],
     }),
   },
+  {
+    type: "matching",
+    label: "Relacionar parejas",
+    icon: Link2,
+    make: () => ({
+      prompt: "",
+      pairs: [
+        { id: uid(), left: "", right: "" },
+        { id: uid(), left: "", right: "" },
+      ],
+    }),
+  },
+  {
+    type: "scenario",
+    label: "Escenario con decisiones",
+    icon: GitBranch,
+    make: () => {
+      const s1 = uid();
+      return {
+        prompt: "",
+        startStepId: s1,
+        steps: [
+          {
+            id: s1,
+            text: "",
+            options: [
+              { id: uid(), text: "", feedback: "", next: null, outcome: "good" },
+              { id: uid(), text: "", feedback: "", next: null, outcome: "bad" },
+            ],
+          },
+        ],
+      };
+    },
+  },
 ];
 
 const uid = () => Math.random().toString(36).slice(2, 9);
@@ -117,6 +156,7 @@ export default function LessonEditor({
   const [saving, setSaving] = useState(false);
   const [preview, setPreview] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
+  const [aiOpen, setAiOpen] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -139,6 +179,28 @@ export default function LessonEditor({
   useEffect(() => {
     load();
   }, [load]);
+
+  const addGeneratedBlocks = (
+    generated: {
+      blockType: BlockType;
+      narrationEs: string | null;
+      required: boolean;
+      payload: any;
+    }[],
+    replace: boolean,
+  ) => {
+    const mapped: EditorBlock[] = generated.map((g) => ({
+      localId: uid(),
+      blockType: g.blockType,
+      narrationEs: g.narrationEs || "",
+      required: g.required,
+      payload: g.payload || {},
+    }));
+    setBlocks((b) => (replace ? mapped : [...b, ...mapped]));
+    setAiOpen(false);
+    setMsg(`IA generó ${mapped.length} bloque(s) — revisa y guarda.`);
+    setTimeout(() => setMsg(null), 4000);
+  };
 
   const addBlock = (type: BlockType) => {
     const preset = BLOCK_PRESETS.find((p) => p.type === type)!;
@@ -250,6 +312,12 @@ export default function LessonEditor({
         </h1>
         <div className="flex gap-2">
           <button
+            onClick={() => setAiOpen(true)}
+            className="inline-flex items-center gap-2 rounded-lg border border-brand-300 bg-brand-50 px-4 py-2 text-sm font-medium text-brand-700 hover:bg-brand-100"
+          >
+            <Sparkles className="h-4 w-4" /> Generar con IA
+          </button>
+          <button
             onClick={() => setPreview(true)}
             className="inline-flex items-center gap-2 rounded-lg border border-ink-200 px-4 py-2 text-sm hover:bg-ink-50"
           >
@@ -301,6 +369,142 @@ export default function LessonEditor({
               <p.icon className="h-4 w-4 text-brand-500" /> {p.label}
             </button>
           ))}
+        </div>
+      </div>
+
+      {aiOpen && (
+        <AiGenerateModal
+          hasExisting={blocks.length > 0}
+          onClose={() => setAiOpen(false)}
+          onGenerated={addGeneratedBlocks}
+        />
+      )}
+    </div>
+  );
+}
+
+function AiGenerateModal({
+  hasExisting,
+  onClose,
+  onGenerated,
+}: {
+  hasExisting: boolean;
+  onClose: () => void;
+  onGenerated: (
+    blocks: {
+      blockType: BlockType;
+      narrationEs: string | null;
+      required: boolean;
+      payload: any;
+    }[],
+    replace: boolean,
+  ) => void;
+}) {
+  const [topic, setTopic] = useState("");
+  const [source, setSource] = useState("");
+  const [replace, setReplace] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const generate = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await apiPost<{ blocks: any[] }>(
+        "/admin/ai-authoring/generate",
+        { source, topic: topic || undefined },
+      );
+      if (!res.blocks?.length) {
+        setError("La IA no devolvió bloques. Intenta con más detalle.");
+        return;
+      }
+      onGenerated(res.blocks, replace);
+    } catch (e) {
+      setError((e as Error).message || "No se pudo generar la lección.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4">
+      <div className="relative flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
+        <div className="flex items-center justify-between border-b border-ink-100 p-4">
+          <div className="flex items-center gap-2">
+            <Sparkles className="h-5 w-5 text-brand-600" />
+            <h3 className="font-semibold text-ink-900">
+              Generar lección con IA
+            </h3>
+          </div>
+          <button
+            onClick={onClose}
+            className="rounded-lg p-1.5 text-ink-400 hover:bg-ink-50"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        <div className="space-y-3 overflow-y-auto p-5">
+          <p className="text-sm text-ink-500">
+            Pega el material (texto de la norma, manual, apuntes) y la IA creará
+            una lección interactiva. Podrás revisar y editar todo antes de
+            guardar.
+          </p>
+          <input
+            value={topic}
+            onChange={(e) => setTopic(e.target.value)}
+            placeholder="Tema (opcional, ej. Uso de extintores)"
+            className="w-full rounded-lg border border-ink-200 p-2 text-sm"
+          />
+          <textarea
+            value={source}
+            onChange={(e) => setSource(e.target.value)}
+            placeholder="Pega aquí el material de referencia…"
+            rows={10}
+            className="w-full rounded-lg border border-ink-200 p-3 text-sm focus:border-brand-400 focus:outline-none"
+          />
+          <div className="text-right text-xs text-ink-400">
+            {source.length} caracteres
+          </div>
+          {hasExisting && (
+            <label className="flex items-center gap-2 text-sm text-ink-600">
+              <input
+                type="checkbox"
+                checked={replace}
+                onChange={(e) => setReplace(e.target.checked)}
+              />
+              Reemplazar los bloques existentes (si no, se agregan al final)
+            </label>
+          )}
+          {error && (
+            <div className="rounded-lg bg-red-50 p-3 text-sm text-red-700">
+              {error}
+            </div>
+          )}
+        </div>
+
+        <div className="flex justify-end gap-2 border-t border-ink-100 p-4">
+          <button
+            onClick={onClose}
+            className="rounded-lg border border-ink-200 px-4 py-2 text-sm hover:bg-ink-50"
+          >
+            Cancelar
+          </button>
+          <button
+            onClick={generate}
+            disabled={busy || source.trim().length < 40}
+            className="inline-flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-40"
+          >
+            {busy ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" /> Generando…
+              </>
+            ) : (
+              <>
+                <Sparkles className="h-4 w-4" /> Generar
+              </>
+            )}
+          </button>
         </div>
       </div>
     </div>
@@ -404,6 +608,20 @@ function BlockEditor({
 
       {block.blockType === "hotspot" && (
         <HotspotEditor
+          payload={block.payload}
+          onUpdatePayload={onUpdatePayload}
+        />
+      )}
+
+      {block.blockType === "matching" && (
+        <MatchingEditor
+          payload={block.payload}
+          onUpdatePayload={onUpdatePayload}
+        />
+      )}
+
+      {block.blockType === "scenario" && (
+        <ScenarioEditor
           payload={block.payload}
           onUpdatePayload={onUpdatePayload}
         />
@@ -581,6 +799,274 @@ function OrderingEditor({
         className="inline-flex items-center gap-1 text-xs text-brand-600 hover:underline"
       >
         <Plus className="h-3 w-3" /> Agregar paso
+      </button>
+    </div>
+  );
+}
+
+function MatchingEditor({
+  payload,
+  onUpdatePayload,
+}: {
+  payload: any;
+  onUpdatePayload: (patch: any) => void;
+}) {
+  const pairs = payload.pairs || [];
+  const setPair = (idx: number, patch: any) => {
+    const next = pairs.map((p: any, i: number) =>
+      i === idx ? { ...p, ...patch } : p,
+    );
+    onUpdatePayload({ pairs: next });
+  };
+  const addPair = () =>
+    onUpdatePayload({ pairs: [...pairs, { id: uid(), left: "", right: "" }] });
+  const removePair = (idx: number) =>
+    onUpdatePayload({ pairs: pairs.filter((_: any, i: number) => i !== idx) });
+
+  return (
+    <div className="space-y-3">
+      <input
+        value={payload.prompt || ""}
+        onChange={(e) => onUpdatePayload({ prompt: e.target.value })}
+        placeholder="Instrucción (ej. Relaciona cada tipo de fuego con su extintor)"
+        className="w-full rounded-lg border border-ink-200 p-2 text-sm"
+      />
+      <p className="text-xs text-ink-400">
+        El alumno verá la columna derecha mezclada.
+      </p>
+      <div className="space-y-2">
+        {pairs.map((p: any, i: number) => (
+          <div key={p.id || i} className="flex items-center gap-2">
+            <input
+              value={p.left || ""}
+              onChange={(e) => setPair(i, { left: e.target.value })}
+              placeholder="Izquierda"
+              className="flex-1 rounded border border-ink-200 px-2 py-1 text-sm"
+            />
+            <Link2 className="h-4 w-4 shrink-0 text-ink-300" />
+            <input
+              value={p.right || ""}
+              onChange={(e) => setPair(i, { right: e.target.value })}
+              placeholder="Derecha (pareja correcta)"
+              className="flex-1 rounded border border-ink-200 px-2 py-1 text-sm"
+            />
+            <button
+              onClick={() => removePair(i)}
+              className="text-red-400 hover:text-red-600"
+            >
+              <Trash2 className="h-4 w-4" />
+            </button>
+          </div>
+        ))}
+      </div>
+      <button
+        onClick={addPair}
+        className="inline-flex items-center gap-1 text-xs text-brand-600 hover:underline"
+      >
+        <Plus className="h-3 w-3" /> Agregar pareja
+      </button>
+    </div>
+  );
+}
+
+function ScenarioEditor({
+  payload,
+  onUpdatePayload,
+}: {
+  payload: any;
+  onUpdatePayload: (patch: any) => void;
+}) {
+  const steps = payload.steps || [];
+  const stepLabel = (id: string) => {
+    const idx = steps.findIndex((s: any) => s.id === id);
+    return idx >= 0 ? `Paso ${idx + 1}` : "—";
+  };
+
+  const setStep = (idx: number, patch: any) => {
+    const next = steps.map((s: any, i: number) =>
+      i === idx ? { ...s, ...patch } : s,
+    );
+    onUpdatePayload({ steps: next });
+  };
+  const addStep = () => {
+    const id = uid();
+    onUpdatePayload({
+      steps: [
+        ...steps,
+        {
+          id,
+          text: "",
+          options: [
+            { id: uid(), text: "", feedback: "", next: null, outcome: "good" },
+          ],
+        },
+      ],
+    });
+  };
+  const removeStep = (idx: number) => {
+    const removedId = steps[idx]?.id;
+    const next = steps
+      .filter((_: any, i: number) => i !== idx)
+      .map((s: any) => ({
+        ...s,
+        options: s.options.map((o: any) =>
+          o.next === removedId ? { ...o, next: null } : o,
+        ),
+      }));
+    const patch: any = { steps: next };
+    if (payload.startStepId === removedId)
+      patch.startStepId = next[0]?.id ?? "";
+    onUpdatePayload(patch);
+  };
+
+  const setOption = (si: number, oi: number, patch: any) => {
+    const step = steps[si];
+    const options = step.options.map((o: any, i: number) =>
+      i === oi ? { ...o, ...patch } : o,
+    );
+    setStep(si, { options });
+  };
+  const addOption = (si: number) => {
+    const step = steps[si];
+    setStep(si, {
+      options: [
+        ...step.options,
+        { id: uid(), text: "", feedback: "", next: null, outcome: "good" },
+      ],
+    });
+  };
+  const removeOption = (si: number, oi: number) => {
+    const step = steps[si];
+    setStep(si, {
+      options: step.options.filter((_: any, i: number) => i !== oi),
+    });
+  };
+
+  return (
+    <div className="space-y-4">
+      <input
+        value={payload.prompt || ""}
+        onChange={(e) => onUpdatePayload({ prompt: e.target.value })}
+        placeholder="Título del escenario (ej. Se inicia un incendio)"
+        className="w-full rounded-lg border border-ink-200 p-2 text-sm"
+      />
+
+      {steps.map((step: any, si: number) => (
+        <div
+          key={step.id}
+          className="rounded-lg border border-ink-200 bg-ink-50/40 p-3"
+        >
+          <div className="mb-2 flex items-center justify-between">
+            <span className="inline-flex items-center gap-2 text-xs font-semibold text-ink-600">
+              <GitBranch className="h-3.5 w-3.5" /> Paso {si + 1}
+              {payload.startStepId === step.id && (
+                <span className="rounded bg-brand-100 px-1.5 py-0.5 text-[10px] text-brand-700">
+                  inicio
+                </span>
+              )}
+            </span>
+            <div className="flex items-center gap-2">
+              {payload.startStepId !== step.id && (
+                <button
+                  onClick={() => onUpdatePayload({ startStepId: step.id })}
+                  className="text-xs text-brand-600 hover:underline"
+                >
+                  Marcar inicio
+                </button>
+              )}
+              {steps.length > 1 && (
+                <button
+                  onClick={() => removeStep(si)}
+                  className="text-red-400 hover:text-red-600"
+                >
+                  <Trash2 className="h-4 w-4" />
+                </button>
+              )}
+            </div>
+          </div>
+
+          <textarea
+            value={step.text || ""}
+            onChange={(e) => setStep(si, { text: e.target.value })}
+            placeholder="Describe la situación…"
+            rows={2}
+            className="mb-2 w-full rounded border border-ink-200 p-2 text-sm"
+          />
+
+          <div className="space-y-2">
+            {step.options.map((o: any, oi: number) => (
+              <div
+                key={o.id}
+                className="rounded-md border border-ink-100 bg-white p-2"
+              >
+                <div className="flex items-center gap-2">
+                  <input
+                    value={o.text || ""}
+                    onChange={(e) => setOption(si, oi, { text: e.target.value })}
+                    placeholder={`Opción ${oi + 1}`}
+                    className="flex-1 rounded border border-ink-200 px-2 py-1 text-sm"
+                  />
+                  <button
+                    onClick={() => removeOption(si, oi)}
+                    className="text-red-400 hover:text-red-600"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </div>
+                <input
+                  value={o.feedback || ""}
+                  onChange={(e) =>
+                    setOption(si, oi, { feedback: e.target.value })
+                  }
+                  placeholder="Retroalimentación al elegir"
+                  className="mt-1 w-full rounded border border-ink-200 px-2 py-1 text-sm"
+                />
+                <div className="mt-1 flex items-center gap-2 text-xs">
+                  <select
+                    value={o.outcome || "good"}
+                    onChange={(e) =>
+                      setOption(si, oi, { outcome: e.target.value })
+                    }
+                    className="rounded border border-ink-200 px-1 py-1"
+                  >
+                    <option value="good">Buena</option>
+                    <option value="bad">Mala</option>
+                  </select>
+                  <span className="text-ink-400">→ ir a:</span>
+                  <select
+                    value={o.next || ""}
+                    onChange={(e) =>
+                      setOption(si, oi, { next: e.target.value || null })
+                    }
+                    className="rounded border border-ink-200 px-1 py-1"
+                  >
+                    <option value="">Fin del escenario</option>
+                    {steps
+                      .filter((s: any) => s.id !== step.id)
+                      .map((s: any) => (
+                        <option key={s.id} value={s.id}>
+                          {stepLabel(s.id)}
+                        </option>
+                      ))}
+                  </select>
+                </div>
+              </div>
+            ))}
+          </div>
+          <button
+            onClick={() => addOption(si)}
+            className="mt-2 inline-flex items-center gap-1 text-xs text-brand-600 hover:underline"
+          >
+            <Plus className="h-3 w-3" /> Agregar opción
+          </button>
+        </div>
+      ))}
+
+      <button
+        onClick={addStep}
+        className="inline-flex items-center gap-1 text-sm text-brand-600 hover:underline"
+      >
+        <Plus className="h-4 w-4" /> Agregar paso
       </button>
     </div>
   );

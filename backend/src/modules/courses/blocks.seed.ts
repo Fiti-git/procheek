@@ -157,6 +157,99 @@ export async function seedNom002Blocks(
       );
       seeded++;
     }
+
+    const hasMatching =
+      (await blocks.count({
+        where: { moduleId: m1.id, blockType: 'matching' },
+      })) > 0;
+    if (!hasMatching) {
+      await blocks.save(
+        blocks.create({
+          moduleId: m1.id,
+          position: 5,
+          blockType: 'matching',
+          required: true,
+          narrationEs:
+            'Relaciona cada clase de fuego con el agente extintor correcto.',
+          payload: {
+            prompt: 'Relaciona cada clase de fuego con su extintor:',
+            pairs: [
+              { id: 'a', left: 'Fuego Clase A (sólidos)', right: 'Agua o ABC' },
+              { id: 'b', left: 'Fuego Clase B (líquidos)', right: 'Polvo químico seco' },
+              { id: 'c', left: 'Fuego Clase C (eléctrico)', right: 'CO₂' },
+            ],
+          },
+        }),
+      );
+      seeded++;
+    }
+
+    const hasScenario =
+      (await blocks.count({
+        where: { moduleId: m1.id, blockType: 'scenario' },
+      })) > 0;
+    if (!hasScenario) {
+      await blocks.save(
+        blocks.create({
+          moduleId: m1.id,
+          position: 6,
+          blockType: 'scenario',
+          required: true,
+          narrationEs:
+            'Pon a prueba tu criterio: decide qué harías ante un conato de incendio.',
+          payload: {
+            prompt: 'Se inicia un conato de incendio en tu área',
+            startStepId: 's1',
+            steps: [
+              {
+                id: 's1',
+                text: 'Ves fuego pequeño en un bote de basura. ¿Qué haces primero?',
+                options: [
+                  {
+                    id: 'o1',
+                    text: 'Dar la voz de alarma y evaluar si es seguro usar el extintor',
+                    feedback: 'Correcto: avisar primero protege a todos.',
+                    next: 's2',
+                    outcome: 'good',
+                  },
+                  {
+                    id: 'o2',
+                    text: 'Echarle agua sin saber qué se quema',
+                    feedback:
+                      'Peligroso: si fuera fuego eléctrico o de líquidos, el agua lo empeora.',
+                    next: null,
+                    outcome: 'bad',
+                  },
+                ],
+              },
+              {
+                id: 's2',
+                text: 'El fuego es de papel y es pequeño. Tomas el extintor ABC. ¿Cómo lo usas?',
+                options: [
+                  {
+                    id: 'o3',
+                    text: 'Técnica PASO: jalar seguro, apuntar a la base, apretar y barrer',
+                    feedback:
+                      '¡Excelente! Aplicaste la técnica correcta y controlaste el conato.',
+                    next: null,
+                    outcome: 'good',
+                  },
+                  {
+                    id: 'o4',
+                    text: 'Apuntar a las llamas de arriba',
+                    feedback:
+                      'Incorrecto: hay que atacar la base del fuego, no las llamas.',
+                    next: null,
+                    outcome: 'bad',
+                  },
+                ],
+              },
+            ],
+          },
+        }),
+      );
+      seeded++;
+    }
   }
 
   // Module 2 — legal framework with callout + question.

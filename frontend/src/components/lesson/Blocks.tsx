@@ -12,6 +12,10 @@ import {
   Layers,
   ChevronLeft,
   ChevronRight,
+  Link2,
+  GitBranch,
+  AlertTriangle,
+  CheckCircle2,
 } from "lucide-react";
 import { cn } from "@/lib/cn";
 import type {
@@ -20,6 +24,9 @@ import type {
   QuestionOption,
   OrderingItem,
   Flashcard,
+  MatchingColumnItem,
+  ScenarioStep,
+  ScenarioOption,
 } from "@/lib/block-types";
 
 interface BlockProps {
@@ -488,6 +495,263 @@ export function FlashcardDeckBlock({ block, onComplete }: BlockProps) {
   );
 }
 
+// ---- matching (pair left to right) ----
+export function MatchingBlock({ block, onComplete }: BlockProps) {
+  const prompt = (block.payload.prompt as string) || "";
+  const lefts = (block.payload.lefts as MatchingColumnItem[]) || [];
+  const rights = (block.payload.rights as MatchingColumnItem[]) || [];
+  const [matches, setMatches] = useState<Record<string, string>>({});
+  const [activeLeft, setActiveLeft] = useState<string | null>(null);
+  const [solved, setSolved] = useState(block.completed);
+  const [feedback, setFeedback] = useState<{
+    correct: boolean;
+    msg: string;
+  } | null>(null);
+
+  const rightForLeft = (leftId: string) => matches[leftId];
+  const usedRights = new Set(Object.values(matches));
+
+  const pickRight = (rightId: string) => {
+    if (solved || !activeLeft) return;
+    setMatches((m) => {
+      const next = { ...m };
+      // Remove any existing use of this right, then assign.
+      for (const k of Object.keys(next))
+        if (next[k] === rightId) delete next[k];
+      next[activeLeft] = rightId;
+      return next;
+    });
+    setActiveLeft(null);
+    setFeedback(null);
+  };
+
+  const submit = async () => {
+    const result = { matches };
+    try {
+      const res = await onCompleteReturn(onComplete, result);
+      const correct = res?.correct !== false;
+      if (correct) {
+        setSolved(true);
+        setFeedback({ correct: true, msg: "¡Todo correcto! 🎉" });
+      } else {
+        setFeedback({
+          correct: false,
+          msg: "Algunas parejas no coinciden. Revisa e inténtalo de nuevo.",
+        });
+      }
+    } catch {
+      setFeedback({ correct: false, msg: "Error al enviar. Intenta de nuevo." });
+    }
+  };
+
+  const allMatched = lefts.every((l) => matches[l.id]);
+
+  return (
+    <div className="rounded-xl border border-ink-100 bg-white p-5">
+      <div className="mb-4 flex items-start gap-2">
+        <Link2 className="mt-0.5 h-5 w-5 shrink-0 text-brand-500" />
+        <div>
+          <p className="font-medium text-ink-900">{prompt}</p>
+          <p className="mt-0.5 text-xs text-ink-400">
+            Toca un elemento de la izquierda y luego su pareja a la derecha.
+          </p>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 gap-3">
+        <div className="space-y-2">
+          {lefts.map((l) => {
+            const matched = rightForLeft(l.id);
+            return (
+              <button
+                key={l.id}
+                type="button"
+                disabled={solved}
+                onClick={() => setActiveLeft(l.id)}
+                className={cn(
+                  "w-full rounded-lg border-2 px-3 py-2.5 text-left text-sm transition-all",
+                  activeLeft === l.id
+                    ? "border-brand-500 bg-brand-50"
+                    : matched
+                    ? "border-emerald-200 bg-emerald-50/50"
+                    : "border-ink-100 hover:border-ink-200",
+                )}
+              >
+                {l.text}
+                {matched && (
+                  <span className="mt-1 block text-xs font-medium text-emerald-600">
+                    → {rights.find((r) => r.id === matched)?.text}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+        <div className="space-y-2">
+          {rights.map((r) => {
+            const used = usedRights.has(r.id);
+            return (
+              <button
+                key={r.id}
+                type="button"
+                disabled={solved || !activeLeft}
+                onClick={() => pickRight(r.id)}
+                className={cn(
+                  "w-full rounded-lg border-2 px-3 py-2.5 text-left text-sm transition-all",
+                  used
+                    ? "border-emerald-200 bg-emerald-50/50 text-ink-500"
+                    : activeLeft
+                    ? "border-ink-200 hover:border-brand-400 hover:bg-brand-50"
+                    : "border-ink-100",
+                )}
+              >
+                {r.text}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {feedback && (
+        <div
+          className={cn(
+            "mt-3 rounded-lg p-3 text-sm font-medium",
+            feedback.correct
+              ? "bg-emerald-50 text-emerald-800"
+              : "bg-red-50 text-red-700",
+          )}
+        >
+          {feedback.msg}
+        </div>
+      )}
+
+      {!solved && (
+        <button
+          type="button"
+          onClick={submit}
+          disabled={!allMatched}
+          className="mt-4 rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-40 hover:bg-brand-700"
+        >
+          Verificar parejas
+        </button>
+      )}
+    </div>
+  );
+}
+
+// ---- scenario (branching decision tree) ----
+export function ScenarioBlock({ block, onComplete }: BlockProps) {
+  const prompt = (block.payload.prompt as string) || "";
+  const steps = (block.payload.steps as ScenarioStep[]) || [];
+  const startStepId =
+    (block.payload.startStepId as string) || (steps[0]?.id ?? "");
+  const [currentId, setCurrentId] = useState<string>(startStepId);
+  const [picked, setPicked] = useState<ScenarioOption | null>(null);
+  const [finished, setFinished] = useState(block.completed);
+
+  const step = steps.find((s) => s.id === currentId) || steps[0];
+
+  const choose = (opt: ScenarioOption) => {
+    setPicked(opt);
+    const isTerminal = !opt.next;
+    if (isTerminal && !finished) {
+      setFinished(true);
+      onComplete({ outcome: opt.outcome ?? "good", stepId: step?.id });
+    }
+  };
+
+  const advance = () => {
+    if (picked?.next) {
+      setCurrentId(picked.next);
+      setPicked(null);
+    }
+  };
+
+  const restart = () => {
+    setCurrentId(startStepId);
+    setPicked(null);
+  };
+
+  if (!step) return null;
+
+  return (
+    <div className="rounded-xl border-2 border-brand-100 bg-brand-50/30 p-5">
+      <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-brand-700">
+        <GitBranch className="h-4 w-4" /> {prompt || "Escenario"}
+      </div>
+
+      <p className="mb-4 font-medium text-ink-900">{step.text}</p>
+
+      {!picked && (
+        <div className="space-y-2">
+          {step.options.map((opt) => (
+            <button
+              key={opt.id}
+              type="button"
+              onClick={() => choose(opt)}
+              className="w-full rounded-lg border-2 border-ink-100 bg-white px-4 py-3 text-left text-sm transition-all hover:border-brand-400 hover:bg-brand-50"
+            >
+              {opt.text}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {picked && (
+        <div
+          className={cn(
+            "rounded-lg border-2 p-4",
+            picked.outcome === "bad"
+              ? "border-red-200 bg-red-50"
+              : "border-emerald-200 bg-emerald-50",
+          )}
+        >
+          <div className="mb-1 flex items-center gap-2 font-semibold">
+            {picked.outcome === "bad" ? (
+              <>
+                <AlertTriangle className="h-4 w-4 text-red-600" />
+                <span className="text-red-700">Consecuencia</span>
+              </>
+            ) : (
+              <>
+                <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                <span className="text-emerald-700">Buena decisión</span>
+              </>
+            )}
+          </div>
+          {picked.feedback && (
+            <p className="text-sm text-ink-700">{picked.feedback}</p>
+          )}
+
+          <div className="mt-3 flex gap-2">
+            {picked.next ? (
+              <button
+                type="button"
+                onClick={advance}
+                className="inline-flex items-center gap-1 rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700"
+              >
+                Continuar <ChevronRight className="h-4 w-4" />
+              </button>
+            ) : picked.outcome === "bad" ? (
+              <button
+                type="button"
+                onClick={restart}
+                className="inline-flex items-center gap-1 rounded-lg border border-ink-200 px-4 py-2 text-sm font-medium text-ink-700 hover:bg-white"
+              >
+                <RotateCw className="h-4 w-4" /> Reintentar
+              </button>
+            ) : (
+              <span className="inline-flex items-center gap-1 text-sm font-medium text-emerald-700">
+                <Check className="h-4 w-4" /> Escenario completado
+              </span>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 // Helper: onComplete may be fire-and-forget; wrap so QuestionBlock can read
 // the correctness result the backend returns.
 async function onCompleteReturn(
@@ -514,6 +778,10 @@ export function BlockRenderer({ block, onComplete }: BlockProps) {
       return <OrderingBlock block={block} onComplete={onComplete} />;
     case "flashcard_deck":
       return <FlashcardDeckBlock block={block} onComplete={onComplete} />;
+    case "matching":
+      return <MatchingBlock block={block} onComplete={onComplete} />;
+    case "scenario":
+      return <ScenarioBlock block={block} onComplete={onComplete} />;
     case "image": {
       const url = (block.payload.url as string) || "";
       // eslint-disable-next-line @next/next/no-img-element

@@ -95,6 +95,25 @@ export class BlocksService {
           },
         };
       }
+      if (b.blockType === 'matching') {
+        // Send the two columns separately with the right column shuffled, so
+        // the correct pairing never leaves the server.
+        const payload = b.payload as {
+          prompt?: string;
+          pairs?: Array<{ id: string; left: string; right: string }>;
+        };
+        const pairs = payload.pairs || [];
+        const lefts = pairs.map((p) => ({ id: p.id, text: p.left }));
+        const rights = pairs.map((p) => ({ id: p.id, text: p.right }));
+        for (let i = rights.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [rights[i], rights[j]] = [rights[j], rights[i]];
+        }
+        return {
+          ...base,
+          payload: { prompt: payload.prompt, lefts, rights },
+        };
+      }
       if (b.blockType === 'ordering') {
         // Items are stored in the CORRECT order. Send them shuffled so the
         // student has to sort them; the real order never leaves the server.
@@ -204,6 +223,23 @@ export class BlocksService {
         return { ok: false, correct: false };
       }
     }
+
+    // Matching: every left must be paired with its own right (same id).
+    if (block.blockType === 'matching') {
+      const payload = block.payload as {
+        pairs?: Array<{ id: string }>;
+      };
+      const ids = (payload.pairs || []).map((p) => p.id);
+      const matches = (result?.matches as Record<string, string>) ?? {};
+      const allCorrect =
+        ids.length > 0 && ids.every((id) => matches[id] === id);
+      if (!allCorrect) {
+        return { ok: false, correct: false };
+      }
+    }
+
+    // Scenario is exploratory (non-graded): reaching an outcome completes it,
+    // which the client enforces, so we accept the completion as-is.
 
     const row = this.completions.create({
       enrollmentId: enrollment.id,
