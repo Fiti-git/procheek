@@ -7,6 +7,8 @@ import { CourseModule as CourseModuleEntity } from '../courses/course-module.ent
 import { Course } from '../courses/course.entity';
 import { ModuleBlock } from '../courses/module-block.entity';
 import { SettingsService } from '../settings/settings.service';
+import { AiPolicyService } from '../ai-policy/ai-policy.service';
+import { AiUsageService } from '../ai-policy/ai-usage.service';
 
 const DAILY_MESSAGE_LIMIT = 50;
 const MAX_HISTORY_TURNS = 10;
@@ -33,6 +35,8 @@ export class AiCoachService {
     private readonly blocks: Repository<ModuleBlock>,
     private readonly config: ConfigService,
     private readonly settings: SettingsService,
+    private readonly policy: AiPolicyService,
+    private readonly usage: AiUsageService,
   ) {}
 
   async history(userId: string, moduleId: string) {
@@ -57,16 +61,19 @@ export class AiCoachService {
     if (text.length > 1000)
       throw new BadRequestException('Mensaje demasiado largo (máx. 1000)');
 
-    // Simple daily rate limit per user — keeps Claude bill predictable.
-    const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
-    const used = await this.messages.count({
-      where: {
-        userId,
-        role: 'user',
-        createdAt: Between(since, new Date()),
-      },
-    });
-    if (used >= DAILY_MESSAGE_LIMIT) {
+    // Admin governance: the Coach can be turned off and rate-limited.
+    const policy = await this.policy.get();
+    if (!policy.coachEnabled) {
+      await this.usage.record('coach_blocked', userId, text, 'coach disabled');
+      throw new BadRequestException(
+        'El Coach IA está desactivado por el administrador.',
+      );
+    }
+
+    // Daily rate limit per user — admin-configurable — keeps the bill bounded.
+    const used = await this.usage.coachCountToday(userId);
+    if (used >= policy.coachDailyLimit) {
+      await this.usage.record('coach_blocked', userId, text, 'daily limit');
       throw new BadRequestException(
         'Has alcanzado tu límite diario de preguntas al Coach IA. Intenta de nuevo mañana.',
       );
@@ -118,6 +125,8 @@ export class AiCoachService {
       `- Sé breve: máximo 3-4 oraciones por respuesta.`,
       `- Si el alumno pregunta por la respuesta de un examen, NO se la des. Explica el concepto para que pueda razonarla.`,
       `- Si el alumno dice algo fuera del tema de seguridad laboral, redirige con amabilidad al curso.`,
+      ``,
+      this.policy.buildGuardrails(policy),
     ].join('\n');
 
     const prior = await this.messages.find({
@@ -193,6 +202,7 @@ export class AiCoachService {
         reply,
         data.usage ?? null,
       );
+      await this.usage.record('coach', userId, text, reply.slice(0, 120));
 
       return { reply };
     } catch (err) {

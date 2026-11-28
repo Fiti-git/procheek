@@ -26,6 +26,7 @@ import { GamificationModule } from './modules/gamification/gamification.module';
 import { SettingsModule } from './modules/settings/settings.module';
 import { TtsModule } from './modules/tts/tts.module';
 import { AiAuthoringModule } from './modules/ai-authoring/ai-authoring.module';
+import { AiPolicyModule } from './modules/ai-policy/ai-policy.module';
 
 @Module({
   imports: [
@@ -68,6 +69,7 @@ import { AiAuthoringModule } from './modules/ai-authoring/ai-authoring.module';
     SettingsModule,
     TtsModule,
     AiAuthoringModule,
+    AiPolicyModule,
   ],
 })
 export class AppModule {}

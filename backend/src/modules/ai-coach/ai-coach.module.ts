@@ -8,6 +8,7 @@ import { CourseModule as CourseModuleEntity } from '../courses/course-module.ent
 import { Course } from '../courses/course.entity';
 import { ModuleBlock } from '../courses/module-block.entity';
 import { SettingsModule } from '../settings/settings.module';
+import { AiPolicyModule } from '../ai-policy/ai-policy.module';
 
 @Module({
   imports: [
@@ -19,6 +20,7 @@ import { SettingsModule } from '../settings/settings.module';
     ]),
     ConfigModule,
     SettingsModule,
+    AiPolicyModule,
   ],
   controllers: [AiCoachController],
   providers: [AiCoachService],

@@ -1,4 +1,4 @@
-import { Body, Controller, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Post, Req, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { Roles } from '../../common/roles.decorator';
 import { RolesGuard } from '../../common/roles.guard';
@@ -16,8 +16,15 @@ export class AiAuthoringController {
    * The admin reviews/edits the blocks in the editor before saving.
    */
   @Post('generate')
-  async generate(@Body() body: { source?: string; topic?: string }) {
-    const blocks = await this.svc.generate(body?.source ?? '', body?.topic);
+  async generate(
+    @Body() body: { source?: string; topic?: string },
+    @Req() req: any,
+  ) {
+    const blocks = await this.svc.generate(
+      body?.source ?? '',
+      body?.topic,
+      req.user?.userId ?? null,
+    );
     return { blocks };
   }
 }

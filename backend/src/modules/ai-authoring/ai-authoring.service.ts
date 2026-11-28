@@ -5,6 +5,8 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { SettingsService } from '../settings/settings.service';
+import { AiPolicyService } from '../ai-policy/ai-policy.service';
+import { AiUsageService } from '../ai-policy/ai-usage.service';
 
 const MODEL_ID = 'claude-haiku-5-5';
 const MAX_SOURCE_CHARS = 12000;
@@ -51,13 +53,35 @@ Reglas:
 export class AiAuthoringService {
   private readonly logger = new Logger(AiAuthoringService.name);
 
-  constructor(private readonly settings: SettingsService) {}
+  constructor(
+    private readonly settings: SettingsService,
+    private readonly policy: AiPolicyService,
+    private readonly usage: AiUsageService,
+  ) {}
 
-  async generate(source: string, topic?: string): Promise<GeneratedBlock[]> {
+  async generate(
+    source: string,
+    topic?: string,
+    userId?: string | null,
+  ): Promise<GeneratedBlock[]> {
     const clean = (source || '').trim().slice(0, MAX_SOURCE_CHARS);
     if (clean.length < 40) {
       throw new BadRequestException(
         'El material es muy corto. Pega al menos un par de párrafos.',
+      );
+    }
+
+    // Admin governance: the generator can be turned off.
+    const activePolicy = await this.policy.get();
+    if (!activePolicy.generatorEnabled) {
+      await this.usage.record(
+        'generator_blocked',
+        userId ?? null,
+        topic ?? null,
+        'generator disabled',
+      );
+      throw new ServiceUnavailableException(
+        'El generador de lecciones con IA está desactivado por el administrador.',
       );
     }
 
@@ -84,7 +108,14 @@ export class AiAuthoringService {
         body: JSON.stringify({
           model: MODEL_ID,
           max_tokens: 3000,
-          system: SYSTEM_PROMPT,
+          // Admin guardrails + custom rules are appended to the base prompt so
+          // generated lessons stay within the PROCHECK safety scope.
+          system:
+            SYSTEM_PROMPT +
+            `\n\nLímite: genera como máximo ${activePolicy.generatorMaxBlocks} bloques.` +
+            (this.policy.buildGuardrails(activePolicy)
+              ? `\n\n${this.policy.buildGuardrails(activePolicy)}`
+              : ''),
           messages: [{ role: 'user', content: userContent }],
         }),
       });
@@ -109,7 +140,16 @@ export class AiAuthoringService {
       throw new ServiceUnavailableException('No se pudo generar la lección.');
     }
 
-    return this.parseAndValidate(raw);
+    const blocks = this.parseAndValidate(raw);
+    // Hard cap on block count — enforced server-side regardless of the model.
+    const capped = blocks.slice(0, activePolicy.generatorMaxBlocks);
+    await this.usage.record(
+      'generator',
+      userId ?? null,
+      topic || clean.slice(0, 80),
+      `${capped.length} bloques`,
+    );
+    return capped;
   }
 
   /**

@@ -1,0 +1,369 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import {
+  Bot,
+  Sparkles,
+  ShieldCheck,
+  Save,
+  Loader2,
+  Activity,
+  Ban,
+} from "lucide-react";
+import { apiGet, apiPut } from "@/lib/api";
+import { useToast } from "@/components/ui/Toast";
+import { RoleGate } from "@/components/RoleGate";
+import { cn } from "@/lib/cn";
+
+interface Policy {
+  coachEnabled: boolean;
+  generatorEnabled: boolean;
+  strictMode: boolean;
+  coachDailyLimit: number;
+  generatorMaxBlocks: number;
+  requireApproval: boolean;
+  customRules: string;
+}
+
+interface UsageRow {
+  id: string;
+  kind: string;
+  input: string | null;
+  summary: string | null;
+  createdAt: string;
+}
+
+interface UsageResponse {
+  stats: {
+    windowHours: number;
+    coach: number;
+    generator: number;
+    coachBlocked: number;
+    generatorBlocked: number;
+    total: number;
+  };
+  recent: UsageRow[];
+}
+
+function Toggle({
+  checked,
+  onChange,
+  label,
+  hint,
+}: {
+  checked: boolean;
+  onChange: (v: boolean) => void;
+  label: string;
+  hint: string;
+}) {
+  return (
+    <label className="flex cursor-pointer items-start justify-between gap-4 py-3">
+      <div>
+        <div className="text-sm font-medium text-ink-900">{label}</div>
+        <div className="text-xs text-ink-500">{hint}</div>
+      </div>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={checked}
+        onClick={() => onChange(!checked)}
+        className={cn(
+          "relative h-6 w-11 shrink-0 rounded-full transition-colors",
+          checked ? "bg-brand-600" : "bg-ink-200",
+        )}
+      >
+        <span
+          className={cn(
+            "absolute top-0.5 h-5 w-5 rounded-full bg-white transition-all",
+            checked ? "left-[22px]" : "left-0.5",
+          )}
+        />
+      </button>
+    </label>
+  );
+}
+
+function AiSettingsInner() {
+  const { toast } = useToast();
+  const [policy, setPolicy] = useState<Policy | null>(null);
+  const [usage, setUsage] = useState<UsageResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [p, u] = await Promise.all([
+        apiGet<Policy>("/admin/ai-policy"),
+        apiGet<UsageResponse>("/admin/ai-policy/usage").catch(() => null),
+      ]);
+      setPolicy(p);
+      setUsage(u);
+    } catch (e) {
+      toast({
+        title: "No se pudo cargar",
+        description: (e as Error).message,
+        variant: "error",
+      });
+    } finally {
+      setLoading(false);
+    }
+  }, [toast]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const patch = (p: Partial<Policy>) =>
+    setPolicy((cur) => (cur ? { ...cur, ...p } : cur));
+
+  const save = async () => {
+    if (!policy) return;
+    setSaving(true);
+    try {
+      const saved = await apiPut<Policy>("/admin/ai-policy", policy);
+      setPolicy(saved);
+      toast({ title: "Reglas de IA guardadas", variant: "success" });
+    } catch (e) {
+      toast({
+        title: "Error al guardar",
+        description: (e as Error).message,
+        variant: "error",
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (loading || !policy) {
+    return (
+      <div className="rounded-xl border border-line bg-white p-10 text-center">
+        <Loader2 className="mx-auto mb-2 h-5 w-5 animate-spin text-ink-400" />
+        <p className="text-sm text-ink-500">Cargando…</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="mx-auto max-w-3xl">
+      <div className="mb-6">
+        <p className="kicker mb-2">Administración</p>
+        <h1 className="font-display text-3xl font-semibold tracking-tight text-ink-900">
+          Reglas y control de la IA.
+        </h1>
+        <p className="mt-2 text-sm text-ink-500">
+          Controla cómo se comportan el Coach IA y el generador de lecciones.
+          Estas reglas protegen el alcance de PROCHECK y tu presupuesto.
+        </p>
+      </div>
+
+      {/* Usage snapshot */}
+      {usage && (
+        <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <Metric
+            icon={<Bot className="h-4 w-4 text-brand-500" />}
+            value={usage.stats.coach}
+            label="Preguntas al Coach (24h)"
+          />
+          <Metric
+            icon={<Sparkles className="h-4 w-4 text-brand-500" />}
+            value={usage.stats.generator}
+            label="Lecciones generadas (24h)"
+          />
+          <Metric
+            icon={<Ban className="h-4 w-4 text-amber-500" />}
+            value={usage.stats.coachBlocked + usage.stats.generatorBlocked}
+            label="Bloqueadas (24h)"
+          />
+          <Metric
+            icon={<Activity className="h-4 w-4 text-emerald-500" />}
+            value={usage.stats.total}
+            label="Total acciones (24h)"
+          />
+        </div>
+      )}
+
+      {/* Switches */}
+      <section className="mb-5 rounded-xl border border-line bg-white p-5">
+        <h2 className="mb-1 flex items-center gap-2 text-sm font-semibold text-ink-900">
+          <ShieldCheck className="h-4 w-4 text-brand-600" /> Activación y límites
+        </h2>
+        <div className="divide-y divide-ink-100">
+          <Toggle
+            checked={policy.coachEnabled}
+            onChange={(v) => patch({ coachEnabled: v })}
+            label="Coach IA activado"
+            hint="Permite a los estudiantes hacer preguntas dentro de la lección."
+          />
+          <Toggle
+            checked={policy.generatorEnabled}
+            onChange={(v) => patch({ generatorEnabled: v })}
+            label="Generador de lecciones activado"
+            hint="Permite a los administradores crear lecciones con IA."
+          />
+          <Toggle
+            checked={policy.strictMode}
+            onChange={(v) => patch({ strictMode: v })}
+            label="Modo estricto (solo temas de seguridad)"
+            hint="El Coach rechaza preguntas fuera de seguridad laboral. Recomendado."
+          />
+          <Toggle
+            checked={policy.requireApproval}
+            onChange={(v) => patch({ requireApproval: v })}
+            label="Revisar lecciones antes de publicar"
+            hint="Las lecciones generadas con IA deben guardarse manualmente antes de que las vean los estudiantes."
+          />
+          <div className="flex items-center justify-between gap-4 py-3">
+            <div>
+              <div className="text-sm font-medium text-ink-900">
+                Límite diario del Coach por estudiante
+              </div>
+              <div className="text-xs text-ink-500">
+                Máximo de preguntas por día. Controla el costo.
+              </div>
+            </div>
+            <input
+              type="number"
+              min={1}
+              max={1000}
+              value={policy.coachDailyLimit}
+              onChange={(e) =>
+                patch({ coachDailyLimit: Number(e.target.value) })
+              }
+              className="w-20 rounded-lg border border-ink-200 px-2 py-1 text-sm"
+            />
+          </div>
+          <div className="flex items-center justify-between gap-4 py-3">
+            <div>
+              <div className="text-sm font-medium text-ink-900">
+                Máximo de bloques por lección generada
+              </div>
+              <div className="text-xs text-ink-500">
+                Limita el tamaño (y el costo) de cada generación.
+              </div>
+            </div>
+            <input
+              type="number"
+              min={3}
+              max={30}
+              value={policy.generatorMaxBlocks}
+              onChange={(e) =>
+                patch({ generatorMaxBlocks: Number(e.target.value) })
+              }
+              className="w-20 rounded-lg border border-ink-200 px-2 py-1 text-sm"
+            />
+          </div>
+        </div>
+      </section>
+
+      {/* Custom rules */}
+      <section className="mb-5 rounded-xl border border-line bg-white p-5">
+        <h2 className="mb-1 text-sm font-semibold text-ink-900">
+          Reglas personalizadas
+        </h2>
+        <p className="mb-3 text-xs text-ink-500">
+          Instrucciones que la IA debe seguir SIEMPRE (Coach y generador). Por
+          ejemplo: «Cita siempre la norma NOM correspondiente», «Nunca des
+          consejo médico o legal», «Usa un tono formal».
+        </p>
+        <textarea
+          value={policy.customRules}
+          onChange={(e) => patch({ customRules: e.target.value })}
+          rows={6}
+          placeholder="Escribe aquí las reglas que la IA debe cumplir…"
+          className="w-full rounded-lg border border-ink-200 p-3 text-sm focus:border-brand-400 focus:outline-none"
+        />
+        <div className="mt-1 text-right text-xs text-ink-400">
+          {policy.customRules.length}/4000
+        </div>
+      </section>
+
+      <button
+        onClick={save}
+        disabled={saving}
+        className="inline-flex items-center gap-2 rounded-lg bg-brand-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-50"
+      >
+        {saving ? (
+          <Loader2 className="h-4 w-4 animate-spin" />
+        ) : (
+          <Save className="h-4 w-4" />
+        )}
+        Guardar reglas
+      </button>
+
+      {/* Audit log */}
+      {usage && usage.recent.length > 0 && (
+        <section className="mt-8">
+          <h2 className="mb-3 text-sm font-semibold text-ink-900">
+            Registro de actividad de IA
+          </h2>
+          <div className="overflow-hidden rounded-xl border border-line bg-white">
+            <table className="w-full text-sm">
+              <thead className="bg-canvas-2 text-xs text-ink-500">
+                <tr>
+                  <th className="px-3 py-2 text-left font-medium">Tipo</th>
+                  <th className="px-3 py-2 text-left font-medium">Entrada</th>
+                  <th className="px-3 py-2 text-left font-medium">Resultado</th>
+                  <th className="px-3 py-2 text-left font-medium">Fecha</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-ink-100">
+                {usage.recent.slice(0, 50).map((r) => (
+                  <tr key={r.id}>
+                    <td className="px-3 py-2">
+                      <span
+                        className={cn(
+                          "rounded px-1.5 py-0.5 text-xs font-medium",
+                          r.kind.includes("blocked")
+                            ? "bg-amber-50 text-amber-700"
+                            : "bg-emerald-50 text-emerald-700",
+                        )}
+                      >
+                        {r.kind}
+                      </span>
+                    </td>
+                    <td className="max-w-[200px] truncate px-3 py-2 text-ink-700">
+                      {r.input || "—"}
+                    </td>
+                    <td className="max-w-[200px] truncate px-3 py-2 text-ink-500">
+                      {r.summary || "—"}
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-2 text-xs text-ink-400">
+                      {new Date(r.createdAt).toLocaleString("es-MX")}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+    </div>
+  );
+}
+
+function Metric({
+  icon,
+  value,
+  label,
+}: {
+  icon: React.ReactNode;
+  value: number;
+  label: string;
+}) {
+  return (
+    <div className="rounded-xl border border-line bg-white p-3">
+      <div className="mb-1 flex items-center gap-1.5">{icon}</div>
+      <div className="text-xl font-bold text-ink-900">{value}</div>
+      <div className="text-xs text-ink-500">{label}</div>
+    </div>
+  );
+}
+
+export default function AiSettingsPage() {
+  return (
+    <RoleGate allow={["principal_admin"]}>
+      <AiSettingsInner />
+    </RoleGate>
+  );
+}
