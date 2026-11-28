@@ -366,34 +366,63 @@ export async function seedNom002Blocks(
           narrationEs:
             'Mira el video y responde las preguntas cuando se detenga.',
           payload: {
-            // Public sample video (replace with a real safety video in prod).
-            videoUrl:
-              'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4',
+            // Real NOM-002 course video served from the frontend.
+            videoUrl: '/videos/NOM-002.mp4',
             checkpoints: [
               {
                 id: 'cp1',
-                atSeconds: 4,
-                prompt:
-                  'Antes de combatir un fuego, ¿qué debes hacer primero?',
+                atSeconds: 8,
+                prompt: '¿Qué debes hacer primero ante un conato de incendio?',
                 options: [
                   { id: 'a', text: 'Dar la voz de alarma', correct: true },
-                  { id: 'b', text: 'Buscar tus pertenencias', correct: false },
+                  { id: 'b', text: 'Tomar fotos', correct: false },
                 ],
               },
               {
                 id: 'cp2',
-                atSeconds: 8,
-                prompt:
-                  'Si el fuego es grande e incontrolable, ¿qué haces?',
+                atSeconds: 20,
+                prompt: 'Si el fuego es incontrolable, ¿qué haces?',
                 options: [
-                  { id: 'a', text: 'Intentar apagarlo solo', correct: false },
+                  { id: 'a', text: 'Apagarlo tú solo', correct: false },
                   {
                     id: 'b',
-                    text: 'Evacuar y llamar a los bomberos',
+                    text: 'Evacuar y llamar a bomberos',
                     correct: true,
                   },
                 ],
               },
+            ],
+          },
+        }),
+      );
+      seeded++;
+    }
+
+    const hasLabel =
+      (await blocks.count({
+        where: { moduleId: m1.id, blockType: 'label_diagram' },
+      })) > 0;
+    if (!hasLabel) {
+      await blocks.save(
+        blocks.create({
+          moduleId: m1.id,
+          position: 11,
+          blockType: 'label_diagram',
+          required: true,
+          narrationEs:
+            'Identifica los elementos de seguridad en la imagen.',
+          payload: {
+            prompt: 'Arrastra cada etiqueta al punto correcto de la escena',
+            imageUrl: '/images/industries/industry-fire.jpg',
+            targets: [
+              { id: 'fuego', x: 35, y: 55 },
+              { id: 'humo', x: 45, y: 20 },
+              { id: 'salida', x: 80, y: 70 },
+            ],
+            labels: [
+              { id: 'fuego', text: 'Fuego / combustión' },
+              { id: 'humo', text: 'Humo' },
+              { id: 'salida', text: 'Ruta de evacuación' },
             ],
           },
         }),

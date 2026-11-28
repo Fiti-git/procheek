@@ -1451,28 +1451,29 @@ export function InteractiveVideoBlock({ block, onComplete }: BlockProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active, answered]);
 
-  const submitCheckpoint = () => {
+  const submitCheckpoint = async () => {
     if (!active || !selected) return;
-    const correct = active.options.find((o) => o.id === selected)?.correct;
-    if (!correct) {
-      setWrong(true);
-      return;
-    }
     const nextAnswered = { ...answered, [active.id]: selected };
+    const allAnswered =
+      checkpoints.length > 0 && checkpoints.every((c) => nextAnswered[c.id]);
+
+    // On the final checkpoint, ask the server to grade all answers. If any are
+    // wrong, keep the student on this checkpoint to try again. Correctness is
+    // never sent to the client, so grading must happen server-side.
+    if (allAnswered) {
+      const res = await onCompleteReturn(onComplete, {
+        checkpointAnswers: nextAnswered,
+      });
+      if (res?.correct === false) {
+        setWrong(true);
+        return;
+      }
+      setDone(true);
+    }
     setAnswered(nextAnswered);
     setActive(null);
     setWrong(false);
-    // Resume playback.
     videoRef.current?.play().catch(() => {});
-    // When all checkpoints are answered, mark the block complete.
-    if (
-      checkpoints.length > 0 &&
-      checkpoints.every((c) => nextAnswered[c.id]) &&
-      !done
-    ) {
-      setDone(true);
-      onComplete({ checkpointAnswers: nextAnswered });
-    }
   };
 
   return (
