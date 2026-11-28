@@ -27,10 +27,11 @@ export class AiPolicyController {
 
   @Get('usage')
   async usageLog(@Query('limit') limit?: string) {
-    const [recent, stats] = await Promise.all([
+    const [recent, stats, spend] = await Promise.all([
       this.usage.recent(limit ? Number(limit) : 100),
       this.usage.stats(),
+      this.usage.monthlySpend(),
     ]);
-    return { stats, recent };
+    return { stats, spend, recent };
   }
 }

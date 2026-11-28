@@ -23,7 +23,7 @@ import {
   Loader2,
   X,
 } from "lucide-react";
-import { apiGet, apiPost } from "@/lib/api";
+import { apiGet, apiPost, apiPut } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { BlockRenderer } from "@/components/lesson/Blocks";
 import type { BlockType, StudentBlock } from "@/lib/block-types";
@@ -339,6 +339,8 @@ export default function LessonEditor({
         </div>
       )}
 
+      <CourseAiRules courseId={courseId} />
+
       <div className="space-y-4">
         {blocks.map((b, i) => (
           <BlockEditor
@@ -378,6 +380,81 @@ export default function LessonEditor({
           onClose={() => setAiOpen(false)}
           onGenerated={addGeneratedBlocks}
         />
+      )}
+    </div>
+  );
+}
+
+function CourseAiRules({ courseId }: { courseId: string }) {
+  const [open, setOpen] = useState(false);
+  const [rules, setRules] = useState("");
+  const [loaded, setLoaded] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [savedMsg, setSavedMsg] = useState(false);
+
+  useEffect(() => {
+    if (open && !loaded) {
+      apiGet<{ aiRules: string }>(`/admin/courses/${courseId}/ai-rules`)
+        .then((r) => setRules(r.aiRules || ""))
+        .catch(() => {})
+        .finally(() => setLoaded(true));
+    }
+  }, [open, loaded, courseId]);
+
+  const save = async () => {
+    setSaving(true);
+    try {
+      await apiPut(`/admin/courses/${courseId}/ai-rules`, { aiRules: rules });
+      setSavedMsg(true);
+      setTimeout(() => setSavedMsg(false), 2500);
+    } catch {
+      /* ignore */
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="mb-4 rounded-xl border border-brand-100 bg-brand-50/40 p-3">
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        className="flex w-full items-center gap-2 text-sm font-medium text-brand-700"
+      >
+        <Sparkles className="h-4 w-4" />
+        Reglas de IA solo para este curso
+        <span className="ml-auto text-xs text-ink-400">
+          {open ? "ocultar" : "mostrar"}
+        </span>
+      </button>
+      {open && (
+        <div className="mt-3">
+          <p className="mb-2 text-xs text-ink-500">
+            Instrucciones que el Coach IA seguirá únicamente en este curso,
+            además de las reglas globales. Ej.: «Enfócate en terminología de
+            incendios y la NOM-002».
+          </p>
+          <textarea
+            value={rules}
+            onChange={(e) => setRules(e.target.value)}
+            rows={3}
+            placeholder="Reglas específicas de este curso…"
+            className="w-full rounded-lg border border-ink-200 p-2 text-sm"
+          />
+          <div className="mt-2 flex items-center gap-3">
+            <button
+              type="button"
+              onClick={save}
+              disabled={saving}
+              className="rounded-lg bg-brand-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-brand-700 disabled:opacity-50"
+            >
+              {saving ? "Guardando…" : "Guardar reglas del curso"}
+            </button>
+            {savedMsg && (
+              <span className="text-xs text-emerald-600">Guardado ✓</span>
+            )}
+          </div>
+        </div>
       )}
     </div>
   );

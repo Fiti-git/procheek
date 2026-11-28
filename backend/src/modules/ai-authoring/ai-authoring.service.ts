@@ -97,6 +97,7 @@ export class AiAuthoringService {
       `Material de referencia:\n\n${clean}`;
 
     let raw: string;
+    let usageTokens = { inputTokens: 0, outputTokens: 0 };
     try {
       const res = await fetch('https://api.anthropic.com/v1/messages', {
         method: 'POST',
@@ -128,12 +129,17 @@ export class AiAuthoringService {
       }
       const data = (await res.json()) as {
         content?: Array<{ type: string; text?: string }>;
+        usage?: { input_tokens?: number; output_tokens?: number };
       };
       raw = (data.content || [])
         .filter((c) => c.type === 'text')
         .map((c) => c.text)
         .join('\n')
         .trim();
+      usageTokens = {
+        inputTokens: data.usage?.input_tokens ?? 0,
+        outputTokens: data.usage?.output_tokens ?? 0,
+      };
     } catch (err) {
       if (err instanceof ServiceUnavailableException) throw err;
       this.logger.error(`AI authoring failed: ${(err as Error).message}`);
@@ -143,12 +149,14 @@ export class AiAuthoringService {
     const blocks = this.parseAndValidate(raw);
     // Hard cap on block count — enforced server-side regardless of the model.
     const capped = blocks.slice(0, activePolicy.generatorMaxBlocks);
-    await this.usage.record(
-      'generator',
-      userId ?? null,
-      topic || clean.slice(0, 80),
-      `${capped.length} bloques`,
-    );
+    await this.usage.record({
+      kind: 'generator',
+      userId: userId ?? null,
+      input: topic || clean.slice(0, 80),
+      summary: `${capped.length} bloques`,
+      inputTokens: usageTokens.inputTokens,
+      outputTokens: usageTokens.outputTokens,
+    });
     return capped;
   }
 

@@ -127,6 +127,9 @@ export class AiCoachService {
       `- Si el alumno dice algo fuera del tema de seguridad laboral, redirige con amabilidad al curso.`,
       ``,
       this.policy.buildGuardrails(policy),
+      course?.aiRules?.trim()
+        ? `\nREGLAS ESPECÍFICAS DE ESTE CURSO:\n${course.aiRules.trim()}`
+        : '',
     ].join('\n');
 
     const prior = await this.messages.find({
@@ -184,7 +187,7 @@ export class AiCoachService {
 
       const data = (await res.json()) as {
         content?: Array<{ type: string; text?: string }>;
-        usage?: Record<string, unknown>;
+        usage?: { input_tokens?: number; output_tokens?: number };
       };
       const reply =
         (data.content || [])
@@ -202,7 +205,15 @@ export class AiCoachService {
         reply,
         data.usage ?? null,
       );
-      await this.usage.record('coach', userId, text, reply.slice(0, 120));
+      await this.usage.record({
+        kind: 'coach',
+        userId,
+        input: text,
+        summary: reply.slice(0, 120),
+        courseId: module.courseId,
+        inputTokens: data.usage?.input_tokens ?? 0,
+        outputTokens: data.usage?.output_tokens ?? 0,
+      });
 
       return { reply };
     } catch (err) {

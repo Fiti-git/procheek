@@ -60,4 +60,22 @@ export class BlocksController {
   async seedReference() {
     return this.svc.seedReference();
   }
+
+  // Admin: per-course AI rules (layered on top of the global AI policy).
+  @UseGuards(AuthGuard('jwt'), RolesGuard)
+  @Roles(Role.PRINCIPAL_ADMIN)
+  @Get('admin/courses/:id/ai-rules')
+  async getCourseAiRules(@Param('id', new ParseUUIDPipe()) id: string) {
+    return this.svc.getCourseAiRules(id);
+  }
+
+  @UseGuards(AuthGuard('jwt'), RolesGuard)
+  @Roles(Role.PRINCIPAL_ADMIN)
+  @Put('admin/courses/:id/ai-rules')
+  async setCourseAiRules(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() body: { aiRules?: string },
+  ) {
+    return this.svc.setCourseAiRules(id, body?.aiRules ?? '');
+  }
 }

@@ -9,6 +9,7 @@ import {
   Loader2,
   Activity,
   Ban,
+  TrendingUp,
 } from "lucide-react";
 import { apiGet, apiPut } from "@/lib/api";
 import { useToast } from "@/components/ui/Toast";
@@ -33,6 +34,17 @@ interface UsageRow {
   createdAt: string;
 }
 
+interface Spend {
+  monthLabel: string;
+  usdToMxn: number;
+  actions: number;
+  spentUsd: number;
+  spentMxn: number;
+  projectedUsd: number;
+  projectedMxn: number;
+  breakdownUsd: { coach: number; generator: number; voice: number };
+}
+
 interface UsageResponse {
   stats: {
     windowHours: number;
@@ -42,6 +54,7 @@ interface UsageResponse {
     generatorBlocked: number;
     total: number;
   };
+  spend: Spend;
   recent: UsageRow[];
 }
 
@@ -181,6 +194,65 @@ function AiSettingsInner() {
             label="Total acciones (24h)"
           />
         </div>
+      )}
+
+      {/* Monthly spend estimate */}
+      {usage?.spend && (
+        <section className="mb-6 rounded-xl border border-line bg-gradient-to-r from-brand-50 to-white p-5">
+          <div className="mb-3 flex items-center justify-between">
+            <h2 className="flex items-center gap-2 text-sm font-semibold text-ink-900">
+              <TrendingUp className="h-4 w-4 text-brand-600" /> Gasto estimado de
+              IA — {usage.spend.monthLabel}
+            </h2>
+            <span className="text-xs text-ink-400">
+              {usage.spend.actions} acciones este mes
+            </span>
+          </div>
+          <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+            <div>
+              <div className="text-2xl font-bold text-ink-900">
+                ${usage.spend.spentMxn.toLocaleString("es-MX")}
+                <span className="ml-1 text-sm font-normal text-ink-400">
+                  MXN
+                </span>
+              </div>
+              <div className="text-xs text-ink-500">
+                Gastado (≈ ${usage.spend.spentUsd} USD)
+              </div>
+            </div>
+            <div>
+              <div className="text-2xl font-bold text-brand-700">
+                ${usage.spend.projectedMxn.toLocaleString("es-MX")}
+                <span className="ml-1 text-sm font-normal text-ink-400">
+                  MXN
+                </span>
+              </div>
+              <div className="text-xs text-ink-500">
+                Proyección del mes (≈ ${usage.spend.projectedUsd} USD)
+              </div>
+            </div>
+            <div className="col-span-2 flex items-end">
+              <div className="w-full text-xs text-ink-500">
+                <div className="flex justify-between">
+                  <span>Coach</span>
+                  <span>${usage.spend.breakdownUsd.coach} USD</span>
+                </div>
+                <div className="flex justify-between">
+                  <span>Generador</span>
+                  <span>${usage.spend.breakdownUsd.generator} USD</span>
+                </div>
+                <div className="flex justify-between">
+                  <span>Voz</span>
+                  <span>${usage.spend.breakdownUsd.voice} USD</span>
+                </div>
+              </div>
+            </div>
+          </div>
+          <p className="mt-3 text-[11px] text-ink-400">
+            Estimación aproximada para presupuesto (tipo de cambio ≈{" "}
+            {usage.spend.usdToMxn} MXN/USD). No es una factura exacta.
+          </p>
+        </section>
       )}
 
       {/* Switches */}

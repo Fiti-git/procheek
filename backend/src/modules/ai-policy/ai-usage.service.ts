@@ -3,6 +3,24 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Between, Repository } from 'typeorm';
 import { AiUsageLog } from './ai-usage-log.entity';
 
+// Approximate published list prices (USD), kept here so the estimate is
+// transparent and easy to update. These are estimates for budgeting, not
+// exact billing.
+const CLAUDE_INPUT_PER_MTOK = 1.0; // Haiku-class input, $ per 1M tokens
+const CLAUDE_OUTPUT_PER_MTOK = 5.0; // Haiku-class output, $ per 1M tokens
+const ELEVENLABS_PER_1K_CHARS = 0.3; // $ per 1,000 characters (plan-dependent)
+
+export interface RecordInput {
+  kind: string;
+  userId?: string | null;
+  input?: string | null;
+  summary?: string | null;
+  courseId?: string | null;
+  inputTokens?: number;
+  outputTokens?: number;
+  chars?: number; // for ElevenLabs character-based cost
+}
+
 @Injectable()
 export class AiUsageService {
   private readonly logger = new Logger(AiUsageService.name);
@@ -12,18 +30,39 @@ export class AiUsageService {
     private readonly repo: Repository<AiUsageLog>,
   ) {}
 
+  private estimateCost(opts: RecordInput): number {
+    const inTok = opts.inputTokens ?? 0;
+    const outTok = opts.outputTokens ?? 0;
+    const chars = opts.chars ?? 0;
+    const claude =
+      (inTok / 1_000_000) * CLAUDE_INPUT_PER_MTOK +
+      (outTok / 1_000_000) * CLAUDE_OUTPUT_PER_MTOK;
+    const eleven = (chars / 1000) * ELEVENLABS_PER_1K_CHARS;
+    return claude + eleven;
+  }
+
   async record(
-    kind: string,
-    userId: string | null,
-    input: string | null,
-    summary: string | null,
+    kindOrOpts: string | RecordInput,
+    userId?: string | null,
+    input?: string | null,
+    summary?: string | null,
   ) {
+    // Back-compat: record('coach', userId, input, summary) OR record({...}).
+    const opts: RecordInput =
+      typeof kindOrOpts === 'string'
+        ? { kind: kindOrOpts, userId, input, summary }
+        : kindOrOpts;
     try {
+      const cost = this.estimateCost(opts);
       const row = this.repo.create({
-        kind,
-        userId,
-        input: input ? input.slice(0, 500) : null,
-        summary: summary ? summary.slice(0, 300) : null,
+        kind: opts.kind,
+        userId: opts.userId ?? null,
+        input: opts.input ? opts.input.slice(0, 500) : null,
+        summary: opts.summary ? opts.summary.slice(0, 300) : null,
+        courseId: opts.courseId ?? null,
+        inputTokens: opts.inputTokens ?? 0,
+        outputTokens: opts.outputTokens ?? 0,
+        estCostUsd: cost.toFixed(6),
       });
       await this.repo.save(row);
     } catch (e) {
@@ -47,6 +86,55 @@ export class AiUsageService {
       take: Math.min(limit, 500),
     });
     return rows;
+  }
+
+  /**
+   * Month-to-date spend estimate + a simple projection for the full month.
+   * USD and an approximate MXN conversion for the admin dashboard.
+   */
+  async monthlySpend(usdToMxn = 18) {
+    const now = new Date();
+    const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+    const rows = await this.repo.find({
+      where: { createdAt: Between(monthStart, now) },
+    });
+    const sum = (filter: (r: AiUsageLog) => boolean) =>
+      rows
+        .filter(filter)
+        .reduce((acc, r) => acc + Number(r.estCostUsd || 0), 0);
+
+    const total = sum(() => true);
+    const coach = sum((r) => r.kind === 'coach');
+    const generator = sum((r) => r.kind === 'generator');
+    const voice = sum((r) => r.kind === 'tts');
+
+    // Linear projection: spend so far / days elapsed * days in month.
+    const dayOfMonth = now.getDate();
+    const daysInMonth = new Date(
+      now.getFullYear(),
+      now.getMonth() + 1,
+      0,
+    ).getDate();
+    const projectedUsd = dayOfMonth > 0 ? (total / dayOfMonth) * daysInMonth : total;
+
+    const round = (n: number) => Math.round(n * 100) / 100;
+    return {
+      monthLabel: monthStart.toLocaleDateString('es-MX', {
+        month: 'long',
+        year: 'numeric',
+      }),
+      usdToMxn,
+      actions: rows.length,
+      spentUsd: round(total),
+      spentMxn: round(total * usdToMxn),
+      projectedUsd: round(projectedUsd),
+      projectedMxn: round(projectedUsd * usdToMxn),
+      breakdownUsd: {
+        coach: round(coach),
+        generator: round(generator),
+        voice: round(voice),
+      },
+    };
   }
 
   /** Aggregate counts for the admin dashboard (last 24h). */

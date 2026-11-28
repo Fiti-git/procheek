@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { SettingsService } from '../settings/settings.service';
+import { AiUsageService } from '../ai-policy/ai-usage.service';
 
 // A warm, natural Spanish-friendly default voice (ElevenLabs "Sarah").
 // Overridable via the elevenlabs_voice_id setting / ELEVENLABS_VOICE_ID.
@@ -10,7 +11,10 @@ const MODEL_ID = 'eleven_multilingual_v2';
 export class TtsService {
   private readonly logger = new Logger(TtsService.name);
 
-  constructor(private readonly settings: SettingsService) {}
+  constructor(
+    private readonly settings: SettingsService,
+    private readonly usage: AiUsageService,
+  ) {}
 
   /** True when a usable ElevenLabs key is configured (DB or .env). */
   async isAvailable(): Promise<boolean> {
@@ -59,6 +63,13 @@ export class TtsService {
     }
 
     const arrayBuf = await res.arrayBuffer();
+    // Record character-based cost for the monthly spend estimate.
+    await this.usage.record({
+      kind: 'tts',
+      input: clean.slice(0, 80),
+      summary: `${clean.length} caracteres`,
+      chars: clean.length,
+    });
     return Buffer.from(arrayBuf);
   }
 }

@@ -31,6 +31,28 @@ export class AiUsageLog {
   @Column({ type: 'text', nullable: true })
   summary!: string | null;
 
+  // Course this action related to (for per-course rules + spend breakdown).
+  @Column({ type: 'uuid', name: 'course_id', nullable: true })
+  courseId!: string | null;
+
+  // Token / character counts for cost estimation.
+  @Column({ type: 'int', name: 'input_tokens', default: 0 })
+  inputTokens!: number;
+
+  @Column({ type: 'int', name: 'output_tokens', default: 0 })
+  outputTokens!: number;
+
+  // Estimated cost of this single action, in USD (micro-dollars avoided;
+  // stored as a numeric with 6 decimals for accuracy).
+  @Column({
+    type: 'numeric',
+    name: 'est_cost_usd',
+    precision: 12,
+    scale: 6,
+    default: 0,
+  })
+  estCostUsd!: string;
+
   @CreateDateColumn({ type: 'timestamptz', name: 'created_at' })
   createdAt!: Date;
 }

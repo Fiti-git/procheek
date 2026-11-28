@@ -91,6 +91,11 @@ export class Course {
   @Column({ type: 'int', name: 'validity_months', nullable: true })
   validityMonths!: number | null;
 
+  // Extra AI instructions specific to this course, layered on top of the
+  // global AI rules (e.g. "Enfócate en terminología de incendios").
+  @Column({ type: 'text', name: 'ai_rules', nullable: true })
+  aiRules!: string | null;
+
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt!: Date;
 

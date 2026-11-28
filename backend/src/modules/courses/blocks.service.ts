@@ -48,6 +48,25 @@ export class BlocksService {
     return seedNom002Blocks(this.courses, this.modules, this.blocks);
   }
 
+  async getCourseAiRules(courseId: string) {
+    const course = await this.courses.findOne({ where: { id: courseId } });
+    if (!course) throw new NotFoundException('Course not found');
+    return {
+      courseId,
+      title: course.titleEs,
+      code: course.code,
+      aiRules: course.aiRules ?? '',
+    };
+  }
+
+  async setCourseAiRules(courseId: string, aiRules: string) {
+    const course = await this.courses.findOne({ where: { id: courseId } });
+    if (!course) throw new NotFoundException('Course not found');
+    course.aiRules = (aiRules || '').slice(0, 2000) || null;
+    await this.courses.save(course);
+    return { courseId, aiRules: course.aiRules ?? '' };
+  }
+
   async listForStudent(moduleId: string, userId: string) {
     const blocks = await this.listForModule(moduleId);
 
