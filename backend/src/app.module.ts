@@ -23,6 +23,8 @@ import { SalesModule } from './modules/sales/sales.module';
 import { TrainingModule } from './modules/training/training.module';
 import { AiCoachModule } from './modules/ai-coach/ai-coach.module';
 import { GamificationModule } from './modules/gamification/gamification.module';
+import { SettingsModule } from './modules/settings/settings.module';
+import { TtsModule } from './modules/tts/tts.module';
 
 @Module({
   imports: [
@@ -62,6 +64,8 @@ import { GamificationModule } from './modules/gamification/gamification.module';
     TrainingModule,
     AiCoachModule,
     GamificationModule,
+    SettingsModule,
+    TtsModule,
   ],
 })
 export class AppModule {}

@@ -6,6 +6,7 @@ import { AiCoachMessage } from './ai-coach-message.entity';
 import { CourseModule as CourseModuleEntity } from '../courses/course-module.entity';
 import { Course } from '../courses/course.entity';
 import { ModuleBlock } from '../courses/module-block.entity';
+import { SettingsService } from '../settings/settings.service';
 
 const DAILY_MESSAGE_LIMIT = 50;
 const MAX_HISTORY_TURNS = 10;
@@ -31,6 +32,7 @@ export class AiCoachService {
     @InjectRepository(ModuleBlock)
     private readonly blocks: Repository<ModuleBlock>,
     private readonly config: ConfigService,
+    private readonly settings: SettingsService,
   ) {}
 
   async history(userId: string, moduleId: string) {
@@ -128,9 +130,10 @@ export class AiCoachService {
       .filter((m) => m.role === 'user' || m.role === 'assistant')
       .map((m) => ({ role: m.role, content: m.content }));
 
-    const apiKey = this.config.get<string>('ANTHROPIC_API_KEY');
+    // Resolve the key from the admin settings store (DB) first, then .env.
+    const apiKey = await this.settings.resolve('anthropic_api_key');
     if (!apiKey) {
-      this.logger.warn('ANTHROPIC_API_KEY not set — returning fallback');
+      this.logger.warn('No Anthropic key configured — returning fallback');
       const fallback =
         'El Coach IA está en configuración. Por favor intenta de nuevo en unos minutos o consulta con tu capacitador.';
       await this.persist(userId, moduleId, module.courseId, 'user', text, null);

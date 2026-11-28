@@ -20,6 +20,7 @@ import {
   UserCog,
   ClipboardCheck,
   ShieldCheck,
+  KeyRound,
 } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { getCurrentUser, type CurrentUser } from "@/lib/api";
@@ -52,6 +53,7 @@ const adminItems: NavItem[] = [
   { href: "/dashboard/admin/bulk-assign", label: "Asignar cursos en lote", icon: ClipboardCheck },
   { href: "/dashboard/admin/certificates", label: "Gestión de certificados", icon: ShieldCheck },
   { href: "/dashboard/admin/library", label: "Biblioteca", icon: Library },
+  { href: "/dashboard/admin/integrations", label: "Integraciones y claves", icon: KeyRound },
 ];
 
 const accountItem: NavItem = {
