@@ -16,6 +16,7 @@ import {
   Info,
   Layers,
   ListOrdered,
+  MousePointerClick,
 } from "lucide-react";
 import { apiGet, apiPost } from "@/lib/api";
 import { cn } from "@/lib/cn";
@@ -85,6 +86,17 @@ const BLOCK_PRESETS: {
       cards: [
         { id: uid(), front: "", back: "" },
         { id: uid(), front: "", back: "" },
+      ],
+    }),
+  },
+  {
+    type: "hotspot",
+    label: "Imagen interactiva",
+    icon: MousePointerClick,
+    make: () => ({
+      imageUrl: "",
+      regions: [
+        { x: 30, y: 30, w: 20, h: 20, label: "", info: "" },
       ],
     }),
   },
@@ -390,6 +402,13 @@ function BlockEditor({
         />
       )}
 
+      {block.blockType === "hotspot" && (
+        <HotspotEditor
+          payload={block.payload}
+          onUpdatePayload={onUpdatePayload}
+        />
+      )}
+
       <div className="mt-3 flex items-center gap-4 border-t border-ink-100 pt-3">
         <label className="flex items-center gap-2 text-xs text-ink-500">
           <input
@@ -562,6 +581,133 @@ function OrderingEditor({
         className="inline-flex items-center gap-1 text-xs text-brand-600 hover:underline"
       >
         <Plus className="h-3 w-3" /> Agregar paso
+      </button>
+    </div>
+  );
+}
+
+function HotspotEditor({
+  payload,
+  onUpdatePayload,
+}: {
+  payload: any;
+  onUpdatePayload: (patch: any) => void;
+}) {
+  const regions = payload.regions || [];
+  const setRegion = (idx: number, patch: any) => {
+    const next = regions.map((r: any, i: number) =>
+      i === idx ? { ...r, ...patch } : r,
+    );
+    onUpdatePayload({ regions: next });
+  };
+  const addRegion = () =>
+    onUpdatePayload({
+      regions: [
+        ...regions,
+        { x: 40, y: 40, w: 20, h: 20, label: "", info: "" },
+      ],
+    });
+  const removeRegion = (idx: number) =>
+    onUpdatePayload({
+      regions: regions.filter((_: any, i: number) => i !== idx),
+    });
+  const num = (v: string) => Math.max(0, Math.min(100, Number(v) || 0));
+
+  return (
+    <div className="space-y-3">
+      <input
+        value={payload.imageUrl || ""}
+        onChange={(e) => onUpdatePayload({ imageUrl: e.target.value })}
+        placeholder="URL de la imagen (ej. diagrama de un extintor)"
+        className="w-full rounded-lg border border-ink-200 p-2 text-sm"
+      />
+
+      {/* Live preview with region overlays */}
+      {payload.imageUrl ? (
+        <div className="relative overflow-hidden rounded-lg border border-ink-100">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={payload.imageUrl} alt="" className="block w-full" />
+          {regions.map((r: any, i: number) => (
+            <div
+              key={i}
+              style={{
+                left: `${r.x}%`,
+                top: `${r.y}%`,
+                width: `${r.w}%`,
+                height: `${r.h}%`,
+              }}
+              className="absolute grid place-items-center rounded-md border-2 border-brand-500 bg-brand-500/20 text-xs font-bold text-brand-700"
+            >
+              {i + 1}
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="grid aspect-video place-items-center rounded-lg border-2 border-dashed border-ink-200 text-sm text-ink-300">
+          Pega una URL de imagen para previsualizar
+        </div>
+      )}
+
+      <p className="text-xs text-ink-400">
+        Define zonas con coordenadas en porcentaje (0–100). El alumno debe tocar
+        todas para completar.
+      </p>
+
+      <div className="space-y-2">
+        {regions.map((r: any, i: number) => (
+          <div
+            key={i}
+            className="rounded-lg border border-ink-100 p-2 space-y-2"
+          >
+            <div className="flex items-center gap-2">
+              <span className="grid h-6 w-6 shrink-0 place-items-center rounded bg-brand-50 font-mono text-xs font-bold text-brand-700">
+                {i + 1}
+              </span>
+              <input
+                value={r.label || ""}
+                onChange={(e) => setRegion(i, { label: e.target.value })}
+                placeholder="Nombre de la zona"
+                className="flex-1 rounded border border-ink-200 px-2 py-1 text-sm"
+              />
+              <button
+                onClick={() => removeRegion(i)}
+                className="text-red-400 hover:text-red-600"
+              >
+                <Trash2 className="h-4 w-4" />
+              </button>
+            </div>
+            <input
+              value={r.info || ""}
+              onChange={(e) => setRegion(i, { info: e.target.value })}
+              placeholder="Información que se muestra al tocar"
+              className="w-full rounded border border-ink-200 px-2 py-1 text-sm"
+            />
+            <div className="flex gap-2">
+              {(["x", "y", "w", "h"] as const).map((k) => (
+                <label
+                  key={k}
+                  className="flex flex-1 items-center gap-1 text-xs text-ink-400"
+                >
+                  {k.toUpperCase()}
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    value={r[k] ?? 0}
+                    onChange={(e) => setRegion(i, { [k]: num(e.target.value) })}
+                    className="w-full rounded border border-ink-200 px-1 py-0.5 text-sm"
+                  />
+                </label>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+      <button
+        onClick={addRegion}
+        className="inline-flex items-center gap-1 text-xs text-brand-600 hover:underline"
+      >
+        <Plus className="h-3 w-3" /> Agregar zona
       </button>
     </div>
   );
