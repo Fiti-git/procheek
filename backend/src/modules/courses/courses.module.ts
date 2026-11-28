@@ -11,6 +11,7 @@ import { Enrollment } from '../enrollments/enrollment.entity';
 import { BlockCompletion } from '../enrollments/block-completion.entity';
 import { ModuleCompletion } from '../enrollments/module-completion.entity';
 import { CertificatesModule } from '../certificates/certificates.module';
+import { GamificationModule } from '../gamification/gamification.module';
 
 @Module({
   imports: [
@@ -23,6 +24,7 @@ import { CertificatesModule } from '../certificates/certificates.module';
       ModuleCompletion,
     ]),
     CertificatesModule,
+    GamificationModule,
   ],
   controllers: [CoursesController, BlocksController],
   providers: [CoursesService, BlocksService],

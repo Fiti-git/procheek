@@ -17,7 +17,17 @@ import { cn } from "@/lib/cn";
 import { useNarration } from "@/lib/useNarration";
 import { BlockRenderer } from "@/components/lesson/Blocks";
 import { CoachDrawer } from "@/components/lesson/CoachDrawer";
+import { Celebration, type EarnedBadge } from "@/components/lesson/Celebration";
 import type { StudentBlock, BlocksResponse } from "@/lib/block-types";
+
+interface CompleteResult {
+  ok: boolean;
+  correct: boolean;
+  moduleComplete?: boolean;
+  xpAwarded?: number;
+  newBadges?: EarnedBadge[];
+  stats?: { xp: number; streakDays: number; lessonsCompleted: number } | null;
+}
 
 export default function LearnPage({
   params,
@@ -31,6 +41,7 @@ export default function LearnPage({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [doneIds, setDoneIds] = useState<Set<string>>(new Set());
+  const [celebration, setCelebration] = useState<CompleteResult | null>(null);
   const narration = useNarration();
 
   const load = useCallback(async () => {
@@ -65,12 +76,16 @@ export default function LearnPage({
   const markComplete = useCallback(
     async (blockId: string, result?: Record<string, unknown>) => {
       try {
-        const res = await apiPost<{ ok: boolean; correct: boolean }>(
+        const res = await apiPost<CompleteResult>(
           `/blocks/${blockId}/complete`,
           { result: result ?? null },
         );
         if (res.ok) {
           setDoneIds((s) => new Set(s).add(blockId));
+          // Fire the celebration overlay when the whole lesson completes.
+          if (res.moduleComplete) {
+            setCelebration(res);
+          }
         }
         return res;
       } catch {
@@ -266,6 +281,15 @@ export default function LearnPage({
       </div>
 
       <CoachDrawer moduleId={moduleId} />
+
+      {celebration && (
+        <Celebration
+          xpAwarded={celebration.xpAwarded ?? 50}
+          newBadges={celebration.newBadges ?? []}
+          streakDays={celebration.stats?.streakDays}
+          onClose={() => setCelebration(null)}
+        />
+      )}
     </div>
   );
 }

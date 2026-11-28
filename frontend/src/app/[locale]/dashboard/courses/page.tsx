@@ -11,6 +11,7 @@ import { CourseImage } from "@/components/CourseImage";
 import { apiGet, apiPost } from "@/lib/api";
 import { useToast } from "@/components/ui/Toast";
 import { RoleGate } from "@/components/RoleGate";
+import { LearnerStatsBar } from "@/components/LearnerStatsBar";
 
 type EnrollmentRow = {
   id: string;
@@ -131,6 +132,8 @@ function MyCoursesPageInner() {
           Consulta tu avance y descarga certificados DC-3.
         </p>
       </div>
+
+      <LearnerStatsBar />
 
       <div className="inline-flex rounded-lg border border-line p-1 mb-6 bg-white">
         {(

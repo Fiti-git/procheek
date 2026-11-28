@@ -22,6 +22,7 @@ import { AuditModule } from './modules/audit/audit.module';
 import { SalesModule } from './modules/sales/sales.module';
 import { TrainingModule } from './modules/training/training.module';
 import { AiCoachModule } from './modules/ai-coach/ai-coach.module';
+import { GamificationModule } from './modules/gamification/gamification.module';
 
 @Module({
   imports: [
@@ -60,6 +61,7 @@ import { AiCoachModule } from './modules/ai-coach/ai-coach.module';
     SalesModule,
     TrainingModule,
     AiCoachModule,
+    GamificationModule,
   ],
 })
 export class AppModule {}

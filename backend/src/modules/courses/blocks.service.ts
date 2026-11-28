@@ -7,6 +7,7 @@ import { Course } from './course.entity';
 import { BlockCompletion } from '../enrollments/block-completion.entity';
 import { Enrollment } from '../enrollments/enrollment.entity';
 import { ModuleCompletion } from '../enrollments/module-completion.entity';
+import { GamificationService } from '../gamification/gamification.service';
 import { seedNom002Blocks } from './blocks.seed';
 
 export interface UpsertBlockDto {
@@ -33,6 +34,7 @@ export class BlocksService {
     private readonly enrollments: Repository<Enrollment>,
     @InjectRepository(ModuleCompletion)
     private readonly moduleCompletions: Repository<ModuleCompletion>,
+    private readonly gamification: GamificationService,
   ) {}
 
   async listForModule(moduleId: string) {
@@ -191,8 +193,15 @@ export class BlocksService {
     });
     const allDone = all.length > 0 && completed >= all.length;
 
+    // Award XP for completing this block.
+    const blockReward = await this.gamification.onBlockComplete(userId);
+
+    let lessonReward:
+      | Awaited<ReturnType<GamificationService['onLessonComplete']>>
+      | null = null;
+
     if (allDone) {
-      await this.moduleCompletions
+      const inserted = await this.moduleCompletions
         .createQueryBuilder()
         .insert()
         .values({
@@ -201,12 +210,31 @@ export class BlocksService {
         })
         .orIgnore()
         .execute();
+      // Only award lesson XP the first time this module is completed.
+      if (inserted.identifiers.length > 0) {
+        lessonReward = await this.gamification.onLessonComplete(userId);
+      }
     }
+
+    const newBadges = [
+      ...blockReward.newBadges,
+      ...(lessonReward?.newBadges ?? []),
+    ];
 
     return {
       ok: true,
       correct: true,
       moduleComplete: allDone,
+      xpAwarded:
+        blockReward.awarded + (lessonReward ? lessonReward.awarded : 0),
+      newBadges,
+      stats: lessonReward
+        ? {
+            xp: lessonReward.xp,
+            streakDays: lessonReward.streakDays,
+            lessonsCompleted: lessonReward.lessonsCompleted,
+          }
+        : null,
     };
   }
 }
