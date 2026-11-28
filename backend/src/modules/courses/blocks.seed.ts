@@ -81,6 +81,84 @@ export async function seedNom002Blocks(
     seeded++;
   }
 
+  // Module 1 add-ons — ordering + flashcard deck. These are seeded
+  // independently (checked by position) so modules seeded before these block
+  // types existed still receive them. Positions 3 and 4 slot after the
+  // existing intro/reveal/question blocks.
+  if (m1) {
+    const hasOrdering =
+      (await blocks.count({
+        where: { moduleId: m1.id, blockType: 'ordering' },
+      })) > 0;
+    if (!hasOrdering) {
+      await blocks.save(
+        blocks.create({
+          moduleId: m1.id,
+          position: 3,
+          blockType: 'ordering',
+          required: true,
+          narrationEs:
+            'Ordena los pasos para usar un extintor con la técnica P A S O.',
+          payload: {
+            prompt:
+              'Ordena los pasos correctos para usar un extintor (técnica PASO):',
+            // Stored in CORRECT order; served shuffled to the student.
+            items: [
+              { id: 'p', text: 'Jala el seguro (Pin)' },
+              { id: 'a', text: 'Apunta a la base del fuego' },
+              { id: 's', text: 'Aprieta la palanca (Squeeze)' },
+              { id: 'o', text: 'Mueve de lado a lado (barre la base)' },
+            ],
+          },
+        }),
+      );
+      seeded++;
+    }
+
+    const hasDeck =
+      (await blocks.count({
+        where: { moduleId: m1.id, blockType: 'flashcard_deck' },
+      })) > 0;
+    if (!hasDeck) {
+      await blocks.save(
+        blocks.create({
+          moduleId: m1.id,
+          position: 4,
+          blockType: 'flashcard_deck',
+          required: true,
+          narrationEs:
+            'Repasa los conceptos clave con estas tarjetas antes de continuar.',
+          payload: {
+            title: 'Repaso: tipos de fuego y extintores',
+            cards: [
+              {
+                id: 'c1',
+                front: 'Fuego Clase A',
+                back: 'Sólidos comunes: madera, papel, tela. Se apaga con agua o extintor ABC.',
+              },
+              {
+                id: 'c2',
+                front: 'Fuego Clase B',
+                back: 'Líquidos inflamables: gasolina, aceite, solventes. Usa polvo químico seco o CO₂.',
+              },
+              {
+                id: 'c3',
+                front: 'Fuego Clase C',
+                back: 'Equipo eléctrico energizado. Usa CO₂ o polvo químico; nunca agua.',
+              },
+              {
+                id: 'c4',
+                front: 'Extintor ABC',
+                back: 'Polvo químico seco multipropósito: sirve para fuegos A, B y C. El más común en centros de trabajo.',
+              },
+            ],
+          },
+        }),
+      );
+      seeded++;
+    }
+  }
+
   // Module 2 — legal framework with callout + question.
   const m2 = mods.find((m) => m.position === 2);
   if (m2 && (await blocks.count({ where: { moduleId: m2.id } })) === 0) {

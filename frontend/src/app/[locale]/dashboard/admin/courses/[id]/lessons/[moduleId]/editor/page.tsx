@@ -14,6 +14,8 @@ import {
   CreditCard,
   HelpCircle,
   Info,
+  Layers,
+  ListOrdered,
 } from "lucide-react";
 import { apiGet, apiPost } from "@/lib/api";
 import { cn } from "@/lib/cn";
@@ -57,6 +59,32 @@ const BLOCK_PRESETS: {
       options: [
         { id: "a", text: "", correct: true, explanation: "" },
         { id: "b", text: "", correct: false, explanation: "" },
+      ],
+    }),
+  },
+  {
+    type: "ordering",
+    label: "Ordenar pasos",
+    icon: ListOrdered,
+    make: () => ({
+      prompt: "",
+      // Items are authored in the CORRECT order.
+      items: [
+        { id: uid(), text: "" },
+        { id: uid(), text: "" },
+        { id: uid(), text: "" },
+      ],
+    }),
+  },
+  {
+    type: "flashcard_deck",
+    label: "Tarjetas de repaso",
+    icon: Layers,
+    make: () => ({
+      title: "",
+      cards: [
+        { id: uid(), front: "", back: "" },
+        { id: uid(), front: "", back: "" },
       ],
     }),
   },
@@ -348,6 +376,20 @@ function BlockEditor({
         />
       )}
 
+      {block.blockType === "ordering" && (
+        <OrderingEditor
+          payload={block.payload}
+          onUpdatePayload={onUpdatePayload}
+        />
+      )}
+
+      {block.blockType === "flashcard_deck" && (
+        <FlashcardEditor
+          payload={block.payload}
+          onUpdatePayload={onUpdatePayload}
+        />
+      )}
+
       <div className="mt-3 flex items-center gap-4 border-t border-ink-100 pt-3">
         <label className="flex items-center gap-2 text-xs text-ink-500">
           <input
@@ -438,6 +480,156 @@ function QuestionEditor({
         />
         Permitir múltiples respuestas correctas
       </label>
+    </div>
+  );
+}
+
+function OrderingEditor({
+  payload,
+  onUpdatePayload,
+}: {
+  payload: any;
+  onUpdatePayload: (patch: any) => void;
+}) {
+  const items = payload.items || [];
+  const setItem = (idx: number, text: string) => {
+    const next = items.map((it: any, i: number) =>
+      i === idx ? { ...it, text } : it,
+    );
+    onUpdatePayload({ items: next });
+  };
+  const addItem = () =>
+    onUpdatePayload({ items: [...items, { id: uid(), text: "" }] });
+  const removeItem = (idx: number) =>
+    onUpdatePayload({ items: items.filter((_: any, i: number) => i !== idx) });
+  const moveItem = (idx: number, dir: -1 | 1) => {
+    const j = idx + dir;
+    if (j < 0 || j >= items.length) return;
+    const next = [...items];
+    [next[idx], next[j]] = [next[j], next[idx]];
+    onUpdatePayload({ items: next });
+  };
+
+  return (
+    <div className="space-y-3">
+      <input
+        value={payload.prompt || ""}
+        onChange={(e) => onUpdatePayload({ prompt: e.target.value })}
+        placeholder="Instrucción (ej. Ordena los pasos para usar un extintor)"
+        className="w-full rounded-lg border border-ink-200 p-2 text-sm"
+      />
+      <p className="text-xs text-ink-400">
+        Escribe los pasos en el <strong>orden correcto</strong>. El alumno los
+        verá mezclados.
+      </p>
+      <div className="space-y-2">
+        {items.map((it: any, i: number) => (
+          <div key={it.id || i} className="flex items-center gap-2">
+            <span className="grid h-6 w-6 shrink-0 place-items-center rounded bg-brand-50 font-mono text-xs font-bold text-brand-700">
+              {i + 1}
+            </span>
+            <input
+              value={it.text || ""}
+              onChange={(e) => setItem(i, e.target.value)}
+              placeholder={`Paso ${i + 1}`}
+              className="flex-1 rounded border border-ink-200 px-2 py-1 text-sm"
+            />
+            <button
+              onClick={() => moveItem(i, -1)}
+              disabled={i === 0}
+              className="rounded p-1 text-ink-400 hover:bg-ink-50 disabled:opacity-30"
+            >
+              <ArrowUp className="h-4 w-4" />
+            </button>
+            <button
+              onClick={() => moveItem(i, 1)}
+              disabled={i === items.length - 1}
+              className="rounded p-1 text-ink-400 hover:bg-ink-50 disabled:opacity-30"
+            >
+              <ArrowDown className="h-4 w-4" />
+            </button>
+            <button
+              onClick={() => removeItem(i)}
+              className="text-red-400 hover:text-red-600"
+            >
+              <Trash2 className="h-4 w-4" />
+            </button>
+          </div>
+        ))}
+      </div>
+      <button
+        onClick={addItem}
+        className="inline-flex items-center gap-1 text-xs text-brand-600 hover:underline"
+      >
+        <Plus className="h-3 w-3" /> Agregar paso
+      </button>
+    </div>
+  );
+}
+
+function FlashcardEditor({
+  payload,
+  onUpdatePayload,
+}: {
+  payload: any;
+  onUpdatePayload: (patch: any) => void;
+}) {
+  const cards = payload.cards || [];
+  const setCard = (idx: number, patch: any) => {
+    const next = cards.map((c: any, i: number) =>
+      i === idx ? { ...c, ...patch } : c,
+    );
+    onUpdatePayload({ cards: next });
+  };
+  const addCard = () =>
+    onUpdatePayload({ cards: [...cards, { id: uid(), front: "", back: "" }] });
+  const removeCard = (idx: number) =>
+    onUpdatePayload({ cards: cards.filter((_: any, i: number) => i !== idx) });
+
+  return (
+    <div className="space-y-3">
+      <input
+        value={payload.title || ""}
+        onChange={(e) => onUpdatePayload({ title: e.target.value })}
+        placeholder="Título del mazo (ej. Repaso: tipos de fuego)"
+        className="w-full rounded-lg border border-ink-200 p-2 text-sm"
+      />
+      <div className="space-y-2">
+        {cards.map((c: any, i: number) => (
+          <div
+            key={c.id || i}
+            className="flex items-center gap-2 rounded-lg border border-ink-100 p-2"
+          >
+            <span className="grid h-6 w-6 shrink-0 place-items-center rounded bg-ink-100 font-mono text-xs text-ink-500">
+              {i + 1}
+            </span>
+            <input
+              value={c.front || ""}
+              onChange={(e) => setCard(i, { front: e.target.value })}
+              placeholder="Concepto (frente)"
+              className="flex-1 rounded border border-ink-200 px-2 py-1 text-sm"
+            />
+            <input
+              value={c.back || ""}
+              onChange={(e) => setCard(i, { back: e.target.value })}
+              placeholder="Explicación (reverso)"
+              className="flex-1 rounded border border-ink-200 px-2 py-1 text-sm"
+            />
+            <button
+              onClick={() => removeCard(i)}
+              className="text-red-400 hover:text-red-600"
+            >
+              <Trash2 className="h-4 w-4" />
+            </button>
+          </div>
+        ))}
+      </div>
+      <button
+        onClick={addCard}
+        className="inline-flex items-center gap-1 text-xs text-brand-600 hover:underline"
+      >
+        <Plus className="h-3 w-3" /> Agregar tarjeta
+      </button>
     </div>
   );
 }

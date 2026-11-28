@@ -95,6 +95,26 @@ export class BlocksService {
           },
         };
       }
+      if (b.blockType === 'ordering') {
+        // Items are stored in the CORRECT order. Send them shuffled so the
+        // student has to sort them; the real order never leaves the server.
+        const payload = b.payload as {
+          prompt?: string;
+          items?: Array<{ id: string; text: string }>;
+        };
+        const items = [...(payload.items || [])];
+        for (let i = items.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [items[i], items[j]] = [items[j], items[i]];
+        }
+        return {
+          ...base,
+          payload: {
+            prompt: payload.prompt,
+            items: items.map((it) => ({ id: it.id, text: it.text })),
+          },
+        };
+      }
       return { ...base, payload: b.payload };
     });
 
@@ -165,6 +185,22 @@ export class BlocksService {
         chosenIds.length === correctIds.length &&
         chosenIds.every((id) => correctIds.includes(id));
       if (!allCorrect) {
+        return { ok: false, correct: false };
+      }
+    }
+
+    // Reject incorrect orderings so the block stays incomplete until the
+    // learner sorts the items into the stored (correct) sequence.
+    if (block.blockType === 'ordering') {
+      const payload = block.payload as {
+        items?: Array<{ id: string }>;
+      };
+      const correctOrder = (payload.items || []).map((it) => it.id);
+      const submitted = (result?.order as string[]) ?? [];
+      const correct =
+        submitted.length === correctOrder.length &&
+        submitted.every((id, i) => id === correctOrder[i]);
+      if (!correct) {
         return { ok: false, correct: false };
       }
     }

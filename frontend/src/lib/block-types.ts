@@ -5,9 +5,22 @@ export type BlockType =
   | "reveal_card"
   | "hotspot"
   | "question"
+  | "ordering"
+  | "flashcard_deck"
   | "image"
   | "video"
   | "callout";
+
+export interface OrderingItem {
+  id: string;
+  text: string;
+}
+
+export interface Flashcard {
+  id: string;
+  front: string;
+  back: string;
+}
 
 export interface HotspotRegion {
   x: number; // percent 0-100

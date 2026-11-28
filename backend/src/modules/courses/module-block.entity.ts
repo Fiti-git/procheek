@@ -5,6 +5,8 @@ export type BlockType =
   | 'reveal_card'
   | 'hotspot'
   | 'question'
+  | 'ordering'
+  | 'flashcard_deck'
   | 'image'
   | 'video'
   | 'callout';
@@ -30,10 +32,12 @@ export class ModuleBlock {
   narrationEs!: string | null;
 
   // Freeform JSON payload — shape depends on blockType.
-  // text:        { body: string }
-  // reveal_card: { front: string, back: string }
-  // hotspot:     { imageUrl: string, regions: Array<{ x, y, w, h, label, info }> }
-  // question:    { prompt: string, options: Array<{ id, text, correct, explanation }>, multi?: boolean }
+  // text:           { body: string }
+  // reveal_card:     { front: string, back: string }
+  // hotspot:         { imageUrl: string, regions: Array<{ x, y, w, h, label, info }> }
+  // question:        { prompt: string, options: Array<{ id, text, correct, explanation }>, multi?: boolean }
+  // ordering:        { prompt: string, items: Array<{ id, text }> }  // stored in CORRECT order
+  // flashcard_deck:  { title?: string, cards: Array<{ id, front, back }> }  // review, non-graded
   @Column({ type: 'jsonb', name: 'payload' })
   payload!: any;
 

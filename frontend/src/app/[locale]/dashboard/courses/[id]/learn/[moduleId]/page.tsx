@@ -101,6 +101,8 @@ export default function LearnPage({
     "reveal_card",
     "hotspot",
     "question",
+    "ordering",
+    "flashcard_deck",
   ]);
   const requiredInteractive = requiredBlocks.filter((b) =>
     interactiveTypes.has(b.blockType),

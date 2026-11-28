@@ -1,12 +1,25 @@
 "use client";
 
 import { useState } from "react";
-import { Check, Info, HelpCircle, RotateCw } from "lucide-react";
+import {
+  Check,
+  Info,
+  HelpCircle,
+  RotateCw,
+  GripVertical,
+  ArrowUp,
+  ArrowDown,
+  Layers,
+  ChevronLeft,
+  ChevronRight,
+} from "lucide-react";
 import { cn } from "@/lib/cn";
 import type {
   StudentBlock,
   HotspotRegion,
   QuestionOption,
+  OrderingItem,
+  Flashcard,
 } from "@/lib/block-types";
 
 interface BlockProps {
@@ -253,6 +266,228 @@ export function QuestionBlock({ block, onComplete }: BlockProps) {
   );
 }
 
+// ---- ordering (drag & drop sequence) ----
+export function OrderingBlock({ block, onComplete }: BlockProps) {
+  const prompt = (block.payload.prompt as string) || "";
+  const initial = (block.payload.items as OrderingItem[]) || [];
+  const [order, setOrder] = useState<OrderingItem[]>(initial);
+  const [dragIdx, setDragIdx] = useState<number | null>(null);
+  const [solved, setSolved] = useState(block.completed);
+  const [feedback, setFeedback] = useState<{
+    correct: boolean;
+    msg: string;
+  } | null>(null);
+
+  const move = (from: number, to: number) => {
+    if (to < 0 || to >= order.length) return;
+    const next = [...order];
+    const [item] = next.splice(from, 1);
+    next.splice(to, 0, item);
+    setOrder(next);
+    setFeedback(null);
+  };
+
+  const submit = async () => {
+    const result = { order: order.map((it) => it.id) };
+    try {
+      const res = await onCompleteReturn(onComplete, result);
+      const correct = res?.correct !== false;
+      if (correct) {
+        setSolved(true);
+        setFeedback({ correct: true, msg: "¡Secuencia correcta! 🎉" });
+      } else {
+        setFeedback({
+          correct: false,
+          msg: "Ese orden no es correcto. Reacomoda los pasos e inténtalo de nuevo.",
+        });
+      }
+    } catch {
+      setFeedback({ correct: false, msg: "Error al enviar. Intenta de nuevo." });
+    }
+  };
+
+  return (
+    <div className="rounded-xl border border-ink-100 bg-white p-5">
+      <div className="mb-4 flex items-start gap-2">
+        <Layers className="mt-0.5 h-5 w-5 shrink-0 text-brand-500" />
+        <div>
+          <p className="font-medium text-ink-900">{prompt}</p>
+          <p className="mt-0.5 text-xs text-ink-400">
+            Arrastra o usa las flechas para ordenar los pasos.
+          </p>
+        </div>
+      </div>
+
+      <ul className="space-y-2">
+        {order.map((item, i) => (
+          <li
+            key={item.id}
+            draggable={!solved}
+            onDragStart={() => setDragIdx(i)}
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={(e) => {
+              e.preventDefault();
+              if (dragIdx !== null && dragIdx !== i) move(dragIdx, i);
+              setDragIdx(null);
+            }}
+            onDragEnd={() => setDragIdx(null)}
+            className={cn(
+              "flex items-center gap-3 rounded-lg border-2 bg-white px-3 py-3 transition-all",
+              solved
+                ? "border-emerald-300 bg-emerald-50"
+                : "border-ink-100 hover:border-brand-300",
+              dragIdx === i && "opacity-50",
+              !solved && "cursor-grab active:cursor-grabbing",
+            )}
+          >
+            <span className="grid h-7 w-7 shrink-0 place-items-center rounded-md bg-brand-50 font-mono text-xs font-bold text-brand-700">
+              {i + 1}
+            </span>
+            {!solved && (
+              <GripVertical className="h-4 w-4 shrink-0 text-ink-300" />
+            )}
+            <span className="flex-1 text-sm text-ink-800">{item.text}</span>
+            {!solved && (
+              <span className="flex flex-col gap-0.5">
+                <button
+                  type="button"
+                  onClick={() => move(i, i - 1)}
+                  disabled={i === 0}
+                  className="rounded p-0.5 text-ink-400 hover:bg-ink-50 disabled:opacity-30"
+                  aria-label="Subir"
+                >
+                  <ArrowUp className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => move(i, i + 1)}
+                  disabled={i === order.length - 1}
+                  className="rounded p-0.5 text-ink-400 hover:bg-ink-50 disabled:opacity-30"
+                  aria-label="Bajar"
+                >
+                  <ArrowDown className="h-4 w-4" />
+                </button>
+              </span>
+            )}
+            {solved && <Check className="h-5 w-5 shrink-0 text-emerald-600" />}
+          </li>
+        ))}
+      </ul>
+
+      {feedback && (
+        <div
+          className={cn(
+            "mt-3 rounded-lg p-3 text-sm font-medium",
+            feedback.correct
+              ? "bg-emerald-50 text-emerald-800"
+              : "bg-red-50 text-red-700",
+          )}
+        >
+          {feedback.msg}
+        </div>
+      )}
+
+      {!solved && (
+        <button
+          type="button"
+          onClick={submit}
+          className="mt-4 rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700"
+        >
+          Verificar orden
+        </button>
+      )}
+    </div>
+  );
+}
+
+// ---- flashcard deck (review mode, non-graded) ----
+export function FlashcardDeckBlock({ block, onComplete }: BlockProps) {
+  const title = (block.payload.title as string) || "Tarjetas de repaso";
+  const cards = (block.payload.cards as Flashcard[]) || [];
+  const [idx, setIdx] = useState(0);
+  const [flipped, setFlipped] = useState(false);
+  const [seen, setSeen] = useState<Set<number>>(
+    new Set(block.completed ? cards.map((_, i) => i) : [0]),
+  );
+
+  if (cards.length === 0) return null;
+  const card = cards[idx];
+
+  const go = (dir: 1 | -1) => {
+    const next = Math.min(Math.max(idx + dir, 0), cards.length - 1);
+    setIdx(next);
+    setFlipped(false);
+    const s = new Set(seen).add(next);
+    setSeen(s);
+    if (s.size >= cards.length && !block.completed) {
+      onComplete({ reviewedAll: true });
+    }
+  };
+
+  return (
+    <div className="rounded-xl border border-ink-100 bg-white p-5">
+      <div className="mb-3 flex items-center justify-between">
+        <span className="inline-flex items-center gap-2 text-sm font-medium text-ink-700">
+          <Layers className="h-4 w-4 text-brand-500" /> {title}
+        </span>
+        <span className="text-xs font-mono text-ink-400">
+          {idx + 1} / {cards.length}
+        </span>
+      </div>
+
+      <button
+        type="button"
+        onClick={() => setFlipped((f) => !f)}
+        className={cn(
+          "grid min-h-[140px] w-full place-items-center rounded-xl border-2 p-6 text-center transition-all",
+          flipped
+            ? "border-emerald-300 bg-emerald-50"
+            : "border-brand-200 bg-brand-50/40 hover:border-brand-400",
+        )}
+      >
+        <div>
+          <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-400">
+            {flipped ? "Respuesta" : "Concepto · toca para voltear"}
+          </div>
+          <div className="text-base font-medium text-ink-900">
+            {flipped ? card.back : card.front}
+          </div>
+        </div>
+      </button>
+
+      <div className="mt-4 flex items-center justify-between">
+        <button
+          type="button"
+          onClick={() => go(-1)}
+          disabled={idx === 0}
+          className="inline-flex items-center gap-1 rounded-lg px-3 py-2 text-sm text-ink-600 hover:bg-ink-50 disabled:opacity-30"
+        >
+          <ChevronLeft className="h-4 w-4" /> Anterior
+        </button>
+        <div className="flex gap-1">
+          {cards.map((_, i) => (
+            <span
+              key={i}
+              className={cn(
+                "h-1.5 w-1.5 rounded-full",
+                seen.has(i) ? "bg-brand-500" : "bg-ink-200",
+              )}
+            />
+          ))}
+        </div>
+        <button
+          type="button"
+          onClick={() => go(1)}
+          disabled={idx === cards.length - 1}
+          className="inline-flex items-center gap-1 rounded-lg px-3 py-2 text-sm text-ink-600 hover:bg-ink-50 disabled:opacity-30"
+        >
+          Siguiente <ChevronRight className="h-4 w-4" />
+        </button>
+      </div>
+    </div>
+  );
+}
+
 // Helper: onComplete may be fire-and-forget; wrap so QuestionBlock can read
 // the correctness result the backend returns.
 async function onCompleteReturn(
@@ -275,6 +510,10 @@ export function BlockRenderer({ block, onComplete }: BlockProps) {
       return <HotspotBlock block={block} onComplete={onComplete} />;
     case "question":
       return <QuestionBlock block={block} onComplete={onComplete} />;
+    case "ordering":
+      return <OrderingBlock block={block} onComplete={onComplete} />;
+    case "flashcard_deck":
+      return <FlashcardDeckBlock block={block} onComplete={onComplete} />;
     case "image": {
       const url = (block.payload.url as string) || "";
       // eslint-disable-next-line @next/next/no-img-element
