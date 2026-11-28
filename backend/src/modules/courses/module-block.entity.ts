@@ -9,6 +9,9 @@ export type BlockType =
   | 'flashcard_deck'
   | 'matching'
   | 'scenario'
+  | 'find_hazards'
+  | 'sorting'
+  | 'fill_blank'
   | 'image'
   | 'video'
   | 'callout';
@@ -42,6 +45,9 @@ export class ModuleBlock {
   // flashcard_deck:  { title?: string, cards: Array<{ id, front, back }> }  // review, non-graded
   // matching:        { prompt: string, pairs: Array<{ id, left, right }> }  // match left->right
   // scenario:        { prompt: string, steps: Array<{ id, text, options: Array<{ id, text, feedback, next?: stepId|null, outcome?: 'good'|'bad' }> }>, startStepId: string }
+  // find_hazards:    { prompt: string, imageUrl: string, hazards: Array<{ id, x, y, w, h, label }> }  // tap every hazard
+  // sorting:         { prompt: string, buckets: Array<{ id, label }>, items: Array<{ id, text, bucketId }> }  // drag items to correct bucket
+  // fill_blank:      { prompt: string, segments: Array<{ text?: string, blankId?: string }>, blanks: Array<{ id, answer, options?: string[] }> }
   @Column({ type: 'jsonb', name: 'payload' })
   payload!: any;
 

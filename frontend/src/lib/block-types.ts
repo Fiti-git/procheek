@@ -9,9 +9,41 @@ export type BlockType =
   | "flashcard_deck"
   | "matching"
   | "scenario"
+  | "find_hazards"
+  | "sorting"
+  | "fill_blank"
   | "image"
   | "video"
   | "callout";
+
+export interface HazardRegion {
+  id: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  label: string;
+}
+
+export interface SortBucket {
+  id: string;
+  label: string;
+}
+
+export interface SortItem {
+  id: string;
+  text: string;
+}
+
+export interface FillSegment {
+  text?: string;
+  blankId?: string;
+}
+
+export interface FillBlank {
+  id: string;
+  options?: string[];
+}
 
 export interface MatchingColumnItem {
   id: string;

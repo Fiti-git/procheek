@@ -114,6 +114,45 @@ export class BlocksService {
           },
         };
       }
+      if (b.blockType === 'sorting') {
+        // Strip the correct bucketId from items and shuffle them.
+        const payload = b.payload as {
+          prompt?: string;
+          buckets?: Array<{ id: string; label: string }>;
+          items?: Array<{ id: string; text: string }>;
+        };
+        const items = [...(payload.items || [])].map((it) => ({
+          id: it.id,
+          text: it.text,
+        }));
+        for (let i = items.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [items[i], items[j]] = [items[j], items[i]];
+        }
+        return {
+          ...base,
+          payload: { prompt: payload.prompt, buckets: payload.buckets, items },
+        };
+      }
+      if (b.blockType === 'fill_blank') {
+        // Strip the correct answer; keep options (for a dropdown) if present.
+        const payload = b.payload as {
+          prompt?: string;
+          segments?: Array<{ text?: string; blankId?: string }>;
+          blanks?: Array<{ id: string; answer: string; options?: string[] }>;
+        };
+        return {
+          ...base,
+          payload: {
+            prompt: payload.prompt,
+            segments: payload.segments,
+            blanks: (payload.blanks || []).map((bl) => ({
+              id: bl.id,
+              options: bl.options,
+            })),
+          },
+        };
+      }
       if (b.blockType === 'matching') {
         // Send the two columns separately with the right column shuffled, so
         // the correct pairing never leaves the server.
@@ -257,7 +296,40 @@ export class BlocksService {
       }
     }
 
-    // Scenario is exploratory (non-graded): reaching an outcome completes it,
+    // Sorting: every item must land in its correct bucket.
+    if (block.blockType === 'sorting') {
+      const payload = block.payload as {
+        items?: Array<{ id: string; bucketId: string }>;
+      };
+      const items = payload.items || [];
+      const placements = (result?.placements as Record<string, string>) ?? {};
+      const allCorrect =
+        items.length > 0 &&
+        items.every((it) => placements[it.id] === it.bucketId);
+      if (!allCorrect) {
+        return { ok: false, correct: false };
+      }
+    }
+
+    // Fill-in-the-blank: every blank must match its answer (case-insensitive).
+    if (block.blockType === 'fill_blank') {
+      const payload = block.payload as {
+        blanks?: Array<{ id: string; answer: string }>;
+      };
+      const blanks = payload.blanks || [];
+      const answers = (result?.answers as Record<string, string>) ?? {};
+      const norm = (s: string) =>
+        (s || '').trim().toLowerCase().replace(/\s+/g, ' ');
+      const allCorrect =
+        blanks.length > 0 &&
+        blanks.every((bl) => norm(answers[bl.id]) === norm(bl.answer));
+      if (!allCorrect) {
+        return { ok: false, correct: false };
+      }
+    }
+
+    // Scenario and find_hazards are exploratory (non-graded): completing the
+    // interaction (reaching an outcome / tapping all hazards) completes them,
     // which the client enforces, so we accept the completion as-is.
 
     const row = this.completions.create({

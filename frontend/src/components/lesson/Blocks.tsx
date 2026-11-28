@@ -16,6 +16,9 @@ import {
   GitBranch,
   AlertTriangle,
   CheckCircle2,
+  Search,
+  FolderInput,
+  Pencil,
 } from "lucide-react";
 import { cn } from "@/lib/cn";
 import type {
@@ -27,6 +30,11 @@ import type {
   MatchingColumnItem,
   ScenarioStep,
   ScenarioOption,
+  HazardRegion,
+  SortBucket,
+  SortItem,
+  FillSegment,
+  FillBlank,
 } from "@/lib/block-types";
 
 interface BlockProps {
@@ -752,6 +760,337 @@ export function ScenarioBlock({ block, onComplete }: BlockProps) {
   );
 }
 
+// ---- find hazards (tap every danger in an image) ----
+export function FindHazardsBlock({ block, onComplete }: BlockProps) {
+  const prompt = (block.payload.prompt as string) || "";
+  const imageUrl = (block.payload.imageUrl as string) || "";
+  const hazards = (block.payload.hazards as HazardRegion[]) || [];
+  const [found, setFound] = useState<Set<string>>(new Set());
+  const [missClicks, setMissClicks] = useState(0);
+
+  const tap = (id: string) => {
+    if (found.has(id)) return;
+    const next = new Set(found).add(id);
+    setFound(next);
+    if (next.size >= hazards.length && !block.completed) {
+      onComplete({ foundAll: true, misses: missClicks });
+    }
+  };
+
+  const done = found.size >= hazards.length;
+
+  return (
+    <div className="rounded-xl border border-ink-100 bg-white p-5">
+      <div className="mb-3 flex items-start gap-2">
+        <Search className="mt-0.5 h-5 w-5 shrink-0 text-brand-500" />
+        <div>
+          <p className="font-medium text-ink-900">{prompt}</p>
+          <p className="mt-0.5 text-xs text-ink-400">
+            Toca cada peligro en la imagen.
+          </p>
+        </div>
+      </div>
+      <div
+        className="relative overflow-hidden rounded-lg border border-ink-100 bg-ink-50"
+        onClick={() => setMissClicks((m) => m + 1)}
+      >
+        {imageUrl ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={imageUrl} alt="" className="block w-full select-none" />
+        ) : (
+          <div className="grid aspect-video place-items-center text-sm text-ink-300">
+            (imagen)
+          </div>
+        )}
+        {hazards.map((h) => {
+          const hit = found.has(h.id);
+          return (
+            <button
+              key={h.id}
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                tap(h.id);
+              }}
+              style={{
+                left: `${h.x}%`,
+                top: `${h.y}%`,
+                width: `${h.w}%`,
+                height: `${h.h}%`,
+              }}
+              className={cn(
+                "absolute rounded-md border-2 transition-all",
+                hit
+                  ? "border-emerald-500 bg-emerald-400/30"
+                  : "border-transparent hover:border-brand-300",
+              )}
+              aria-label={h.label}
+            >
+              {hit && (
+                <span className="absolute -top-2 -right-2 grid h-5 w-5 place-items-center rounded-full bg-emerald-500 text-white">
+                  <Check className="h-3 w-3" />
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+      <div className="mt-2 flex items-center justify-between text-xs">
+        <span className="text-ink-500">
+          Peligros encontrados: {found.size}/{hazards.length}
+        </span>
+        {done && (
+          <span className="font-medium text-emerald-600">
+            ¡Los encontraste todos! 🎉
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ---- sorting (drag items into buckets) ----
+export function SortingBlock({ block, onComplete }: BlockProps) {
+  const prompt = (block.payload.prompt as string) || "";
+  const buckets = (block.payload.buckets as SortBucket[]) || [];
+  const items = (block.payload.items as SortItem[]) || [];
+  const [placed, setPlaced] = useState<Record<string, string>>({});
+  const [dragId, setDragId] = useState<string | null>(null);
+  const [solved, setSolved] = useState(block.completed);
+  const [feedback, setFeedback] = useState<string | null>(null);
+
+  const unplaced = items.filter((it) => !placed[it.id]);
+
+  const place = (itemId: string, bucketId: string) => {
+    if (solved) return;
+    setPlaced((p) => ({ ...p, [itemId]: bucketId }));
+    setFeedback(null);
+  };
+  const unplace = (itemId: string) => {
+    if (solved) return;
+    setPlaced((p) => {
+      const n = { ...p };
+      delete n[itemId];
+      return n;
+    });
+  };
+
+  const submit = async () => {
+    try {
+      const res = await onCompleteReturn(onComplete, { placements: placed });
+      if (res?.correct !== false) {
+        setSolved(true);
+        setFeedback("¡Clasificación correcta! 🎉");
+      } else {
+        setFeedback("Algunos elementos no están en su lugar. Inténtalo de nuevo.");
+      }
+    } catch {
+      setFeedback("Error al enviar. Intenta de nuevo.");
+    }
+  };
+
+  return (
+    <div className="rounded-xl border border-ink-100 bg-white p-5">
+      <div className="mb-3 flex items-start gap-2">
+        <FolderInput className="mt-0.5 h-5 w-5 shrink-0 text-brand-500" />
+        <div>
+          <p className="font-medium text-ink-900">{prompt}</p>
+          <p className="mt-0.5 text-xs text-ink-400">
+            Arrastra o toca cada elemento para clasificarlo.
+          </p>
+        </div>
+      </div>
+
+      {/* Unplaced items */}
+      {unplaced.length > 0 && (
+        <div className="mb-3 flex flex-wrap gap-2 rounded-lg bg-ink-50 p-3">
+          {unplaced.map((it) => (
+            <button
+              key={it.id}
+              type="button"
+              draggable={!solved}
+              onDragStart={() => setDragId(it.id)}
+              onClick={() => {
+                // tap-to-place: put in the first bucket then let user move
+                if (buckets[0]) place(it.id, buckets[0].id);
+              }}
+              className="cursor-grab rounded-lg border border-ink-200 bg-white px-3 py-1.5 text-sm text-ink-800 active:cursor-grabbing"
+            >
+              {it.text}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {/* Buckets */}
+      <div className="grid gap-3 sm:grid-cols-2">
+        {buckets.map((b) => (
+          <div
+            key={b.id}
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={() => {
+              if (dragId) place(dragId, b.id);
+              setDragId(null);
+            }}
+            className={cn(
+              "min-h-[80px] rounded-xl border-2 border-dashed p-3",
+              solved ? "border-emerald-200 bg-emerald-50/40" : "border-ink-200",
+            )}
+          >
+            <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-500">
+              {b.label}
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {items
+                .filter((it) => placed[it.id] === b.id)
+                .map((it) => (
+                  <button
+                    key={it.id}
+                    type="button"
+                    onClick={() => unplace(it.id)}
+                    className="rounded-lg border border-brand-200 bg-brand-50 px-2.5 py-1 text-sm text-ink-800"
+                  >
+                    {it.text}
+                  </button>
+                ))}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {feedback && (
+        <div
+          className={cn(
+            "mt-3 rounded-lg p-3 text-sm font-medium",
+            solved ? "bg-emerald-50 text-emerald-800" : "bg-red-50 text-red-700",
+          )}
+        >
+          {feedback}
+        </div>
+      )}
+
+      {!solved && (
+        <button
+          type="button"
+          onClick={submit}
+          disabled={unplaced.length > 0}
+          className="mt-4 rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-40 hover:bg-brand-700"
+        >
+          Verificar clasificación
+        </button>
+      )}
+    </div>
+  );
+}
+
+// ---- fill in the blank ----
+export function FillBlankBlock({ block, onComplete }: BlockProps) {
+  const prompt = (block.payload.prompt as string) || "";
+  const segments = (block.payload.segments as FillSegment[]) || [];
+  const blanks = (block.payload.blanks as FillBlank[]) || [];
+  const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [solved, setSolved] = useState(block.completed);
+  const [feedback, setFeedback] = useState<string | null>(null);
+
+  const blankById = Object.fromEntries(blanks.map((b) => [b.id, b]));
+  const allFilled = blanks.every((b) => (answers[b.id] || "").trim());
+
+  const submit = async () => {
+    try {
+      const res = await onCompleteReturn(onComplete, { answers });
+      if (res?.correct !== false) {
+        setSolved(true);
+        setFeedback("¡Correcto! 🎉");
+      } else {
+        setFeedback("Revisa tus respuestas e inténtalo de nuevo.");
+      }
+    } catch {
+      setFeedback("Error al enviar. Intenta de nuevo.");
+    }
+  };
+
+  return (
+    <div className="rounded-xl border border-ink-100 bg-white p-5">
+      <div className="mb-3 flex items-start gap-2">
+        <Pencil className="mt-0.5 h-5 w-5 shrink-0 text-brand-500" />
+        <p className="font-medium text-ink-900">{prompt}</p>
+      </div>
+
+      <p className="leading-loose text-ink-800">
+        {segments.map((seg, i) => {
+          if (seg.text) return <span key={i}>{seg.text}</span>;
+          const bl = seg.blankId ? blankById[seg.blankId] : null;
+          if (!bl) return null;
+          if (bl.options && bl.options.length) {
+            return (
+              <select
+                key={i}
+                disabled={solved}
+                value={answers[bl.id] || ""}
+                onChange={(e) =>
+                  setAnswers((a) => ({ ...a, [bl.id]: e.target.value }))
+                }
+                className={cn(
+                  "mx-1 rounded-md border-2 px-2 py-0.5 text-sm",
+                  solved
+                    ? "border-emerald-300 bg-emerald-50"
+                    : "border-brand-300 bg-brand-50",
+                )}
+              >
+                <option value="">…</option>
+                {bl.options.map((o) => (
+                  <option key={o} value={o}>
+                    {o}
+                  </option>
+                ))}
+              </select>
+            );
+          }
+          return (
+            <input
+              key={i}
+              disabled={solved}
+              value={answers[bl.id] || ""}
+              onChange={(e) =>
+                setAnswers((a) => ({ ...a, [bl.id]: e.target.value }))
+              }
+              placeholder="…"
+              className={cn(
+                "mx-1 w-32 rounded-md border-2 px-2 py-0.5 text-sm",
+                solved
+                  ? "border-emerald-300 bg-emerald-50"
+                  : "border-brand-300 bg-brand-50",
+              )}
+            />
+          );
+        })}
+      </p>
+
+      {feedback && (
+        <div
+          className={cn(
+            "mt-3 rounded-lg p-3 text-sm font-medium",
+            solved ? "bg-emerald-50 text-emerald-800" : "bg-red-50 text-red-700",
+          )}
+        >
+          {feedback}
+        </div>
+      )}
+
+      {!solved && (
+        <button
+          type="button"
+          onClick={submit}
+          disabled={!allFilled}
+          className="mt-4 rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-40 hover:bg-brand-700"
+        >
+          Verificar
+        </button>
+      )}
+    </div>
+  );
+}
+
 // Helper: onComplete may be fire-and-forget; wrap so QuestionBlock can read
 // the correctness result the backend returns.
 async function onCompleteReturn(
@@ -782,6 +1121,12 @@ export function BlockRenderer({ block, onComplete }: BlockProps) {
       return <MatchingBlock block={block} onComplete={onComplete} />;
     case "scenario":
       return <ScenarioBlock block={block} onComplete={onComplete} />;
+    case "find_hazards":
+      return <FindHazardsBlock block={block} onComplete={onComplete} />;
+    case "sorting":
+      return <SortingBlock block={block} onComplete={onComplete} />;
+    case "fill_blank":
+      return <FillBlankBlock block={block} onComplete={onComplete} />;
     case "image": {
       const url = (block.payload.url as string) || "";
       // eslint-disable-next-line @next/next/no-img-element

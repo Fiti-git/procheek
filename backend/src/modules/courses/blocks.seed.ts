@@ -250,6 +250,76 @@ export async function seedNom002Blocks(
       );
       seeded++;
     }
+
+    const hasSorting =
+      (await blocks.count({
+        where: { moduleId: m1.id, blockType: 'sorting' },
+      })) > 0;
+    if (!hasSorting) {
+      await blocks.save(
+        blocks.create({
+          moduleId: m1.id,
+          position: 7,
+          blockType: 'sorting',
+          required: true,
+          narrationEs:
+            'Clasifica cada situación como segura o insegura en el centro de trabajo.',
+          payload: {
+            prompt: 'Clasifica cada situación: ¿segura o insegura?',
+            buckets: [
+              { id: 'segura', label: 'Práctica segura' },
+              { id: 'insegura', label: 'Práctica insegura' },
+            ],
+            items: [
+              { id: 'i1', text: 'Extintores señalizados y accesibles', bucketId: 'segura' },
+              { id: 'i2', text: 'Salidas de emergencia bloqueadas', bucketId: 'insegura' },
+              { id: 'i3', text: 'Simulacros de incendio periódicos', bucketId: 'segura' },
+              { id: 'i4', text: 'Fumar cerca de líquidos inflamables', bucketId: 'insegura' },
+            ],
+          },
+        }),
+      );
+      seeded++;
+    }
+
+    const hasFill =
+      (await blocks.count({
+        where: { moduleId: m1.id, blockType: 'fill_blank' },
+      })) > 0;
+    if (!hasFill) {
+      await blocks.save(
+        blocks.create({
+          moduleId: m1.id,
+          position: 8,
+          blockType: 'fill_blank',
+          required: true,
+          narrationEs: 'Completa la frase clave sobre el triángulo del fuego.',
+          payload: {
+            prompt: 'Completa la frase:',
+            segments: [
+              { text: 'El triángulo del fuego está formado por combustible, ' },
+              { blankId: 'b1' },
+              { text: ' y ' },
+              { blankId: 'b2' },
+              { text: '.' },
+            ],
+            blanks: [
+              {
+                id: 'b1',
+                answer: 'oxígeno',
+                options: ['oxígeno', 'nitrógeno', 'agua'],
+              },
+              {
+                id: 'b2',
+                answer: 'calor',
+                options: ['humo', 'calor', 'presión'],
+              },
+            ],
+          },
+        }),
+      );
+      seeded++;
+    }
   }
 
   // Module 2 — legal framework with callout + question.
