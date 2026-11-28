@@ -1,0 +1,271 @@
+"use client";
+
+import { use, useCallback, useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import {
+  Play,
+  Pause,
+  RotateCcw,
+  ChevronRight,
+  Lock,
+  Check,
+  ArrowLeft,
+  Volume2,
+} from "lucide-react";
+import { apiGet, apiPost } from "@/lib/api";
+import { cn } from "@/lib/cn";
+import { useNarration } from "@/lib/useNarration";
+import { BlockRenderer } from "@/components/lesson/Blocks";
+import { CoachDrawer } from "@/components/lesson/CoachDrawer";
+import type { StudentBlock, BlocksResponse } from "@/lib/block-types";
+
+export default function LearnPage({
+  params,
+}: {
+  params: Promise<{ id: string; moduleId: string; locale: string }>;
+}) {
+  const { id: courseId, moduleId } = use(params);
+  const router = useRouter();
+
+  const [blocks, setBlocks] = useState<StudentBlock[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [doneIds, setDoneIds] = useState<Set<string>>(new Set());
+  const narration = useNarration();
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await apiGet<BlocksResponse>(`/modules/${moduleId}/blocks`);
+      setBlocks(res.blocks);
+      setDoneIds(
+        new Set(res.blocks.filter((b) => b.completed).map((b) => b.id)),
+      );
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  }, [moduleId]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  // Narrate the whole lesson text (concatenate narration of each block).
+  const fullNarration = useMemo(
+    () =>
+      blocks
+        .map((b) => b.narrationEs || (b.payload.body as string) || "")
+        .filter(Boolean)
+        .join(". "),
+    [blocks],
+  );
+
+  const markComplete = useCallback(
+    async (blockId: string, result?: Record<string, unknown>) => {
+      try {
+        const res = await apiPost<{ ok: boolean; correct: boolean }>(
+          `/blocks/${blockId}/complete`,
+          { result: result ?? null },
+        );
+        if (res.ok) {
+          setDoneIds((s) => new Set(s).add(blockId));
+        }
+        return res;
+      } catch {
+        return { ok: false, correct: false };
+      }
+    },
+    [],
+  );
+
+  // Required blocks that are interactive must all be done; narration must finish.
+  const requiredBlocks = blocks.filter((b) => b.required);
+  const interactiveTypes = new Set([
+    "reveal_card",
+    "hotspot",
+    "question",
+  ]);
+  const requiredInteractive = requiredBlocks.filter((b) =>
+    interactiveTypes.has(b.blockType),
+  );
+  const allInteractiveDone = requiredInteractive.every((b) =>
+    doneIds.has(b.id),
+  );
+  const narrationDone = narration.done || !narration.supported;
+  const canAdvance = allInteractiveDone && narrationDone;
+
+  const completedCount = requiredInteractive.filter((b) =>
+    doneIds.has(b.id),
+  ).length;
+
+  // Combined progress: blend narration progress with interaction completion.
+  const interactionPct = requiredInteractive.length
+    ? completedCount / requiredInteractive.length
+    : 1;
+  const overallPct = Math.round(
+    (narration.progress * 0.5 + interactionPct * 0.5) * 100,
+  );
+
+  const goNext = async () => {
+    // Fetch sibling modules to find the next one.
+    try {
+      const mods = await apiGet<Array<{ id: string; position: number }>>(
+        `/courses/${courseId}/modules`,
+      );
+      const current = mods.find((m) => m.id === moduleId);
+      const next = mods
+        .filter((m) => current && m.position > current.position)
+        .sort((a, b) => a.position - b.position)[0];
+      narration.stop();
+      if (next) {
+        router.push(`/dashboard/courses/${courseId}/learn/${next.id}`);
+      } else {
+        // Last lesson → go to quiz.
+        router.push(`/dashboard/courses/${courseId}/quiz`);
+      }
+    } catch {
+      router.push(`/dashboard/courses/${courseId}`);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="mx-auto max-w-3xl px-4 py-16 text-center text-ink-400">
+        Cargando lección…
+      </div>
+    );
+  }
+
+  if (error || blocks.length === 0) {
+    return (
+      <div className="mx-auto max-w-3xl px-4 py-16 text-center">
+        <p className="text-ink-500 mb-4">
+          {error || "Esta lección aún no tiene contenido interactivo."}
+        </p>
+        <button
+          onClick={() => router.push(`/dashboard/courses/${courseId}`)}
+          className="text-brand-600 hover:underline"
+        >
+          ← Volver al curso
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="mx-auto max-w-3xl px-4 py-8 pb-32">
+      <button
+        onClick={() => {
+          narration.stop();
+          router.push(`/dashboard/courses/${courseId}`);
+        }}
+        className="mb-6 inline-flex items-center gap-1 text-sm text-ink-500 hover:text-ink-700"
+      >
+        <ArrowLeft className="h-4 w-4" /> Volver al curso
+      </button>
+
+      {/* Narration bar */}
+      <div className="sticky top-0 z-20 -mx-4 mb-6 border-b border-ink-100 bg-white/90 px-4 py-3 backdrop-blur">
+        <div className="flex items-center gap-3">
+          {!narration.speaking ? (
+            <button
+              onClick={() => narration.speak(fullNarration)}
+              className="flex items-center gap-2 rounded-full bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700"
+              disabled={!narration.supported}
+            >
+              <Play className="h-4 w-4" /> Escuchar
+            </button>
+          ) : narration.paused ? (
+            <button
+              onClick={narration.resume}
+              className="flex items-center gap-2 rounded-full bg-brand-600 px-4 py-2 text-sm font-medium text-white"
+            >
+              <Play className="h-4 w-4" /> Continuar
+            </button>
+          ) : (
+            <button
+              onClick={narration.pause}
+              className="flex items-center gap-2 rounded-full bg-ink-700 px-4 py-2 text-sm font-medium text-white"
+            >
+              <Pause className="h-4 w-4" /> Pausar
+            </button>
+          )}
+          {narration.speaking && (
+            <button
+              onClick={() => narration.speak(fullNarration)}
+              className="rounded-full p-2 text-ink-500 hover:bg-ink-50"
+              aria-label="Reiniciar"
+            >
+              <RotateCcw className="h-4 w-4" />
+            </button>
+          )}
+          <div className="flex-1">
+            <div className="h-2 rounded-full bg-ink-100 overflow-hidden">
+              <div
+                className="h-full bg-brand-500 transition-all duration-300"
+                style={{ width: `${overallPct}%` }}
+              />
+            </div>
+          </div>
+          <span className="text-xs font-medium text-ink-400 tabular-nums">
+            {overallPct}%
+          </span>
+        </div>
+        {!narration.supported && (
+          <p className="mt-1 text-xs text-ink-400">
+            <Volume2 className="inline h-3 w-3" /> La narración por voz no está
+            disponible en este navegador.
+          </p>
+        )}
+      </div>
+
+      {/* Blocks */}
+      <div className="space-y-6">
+        {blocks.map((b) => (
+          <div key={b.id} className="relative">
+            <BlockRenderer
+              block={{ ...b, completed: doneIds.has(b.id) }}
+              onComplete={(result) => markComplete(b.id, result)}
+            />
+          </div>
+        ))}
+      </div>
+
+      {/* Locked Next */}
+      <div className="mt-10 border-t border-ink-100 pt-6">
+        {!canAdvance && (
+          <div className="mb-3 flex items-center gap-2 text-sm text-ink-400">
+            <Lock className="h-4 w-4" />
+            {!narrationDone
+              ? "Termina de escuchar la lección para continuar."
+              : `Completa las actividades (${completedCount}/${requiredInteractive.length}) para continuar.`}
+          </div>
+        )}
+        <button
+          onClick={goNext}
+          disabled={!canAdvance}
+          className={cn(
+            "flex w-full items-center justify-center gap-2 rounded-xl px-6 py-3 font-medium transition-all",
+            canAdvance
+              ? "bg-brand-600 text-white hover:bg-brand-700"
+              : "bg-ink-100 text-ink-400 cursor-not-allowed",
+          )}
+        >
+          {canAdvance ? (
+            <>
+              Siguiente <ChevronRight className="h-5 w-5" />
+            </>
+          ) : (
+            <>
+              <Lock className="h-4 w-4" /> Siguiente bloqueado
+            </>
+          )}
+        </button>
+      </div>
+
+      <CoachDrawer moduleId={moduleId} />
+    </div>
+  );
+}

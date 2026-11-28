@@ -4,7 +4,10 @@ export type BlockType =
   | 'text'
   | 'reveal_card'
   | 'hotspot'
-  | 'question';
+  | 'question'
+  | 'image'
+  | 'video'
+  | 'callout';
 
 @Entity({ name: 'module_blocks' })
 @Index(['moduleId', 'position'])

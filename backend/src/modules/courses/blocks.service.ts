@@ -3,9 +3,11 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { ModuleBlock, BlockType } from './module-block.entity';
 import { CourseModule as CourseModuleEntity } from './course-module.entity';
+import { Course } from './course.entity';
 import { BlockCompletion } from '../enrollments/block-completion.entity';
 import { Enrollment } from '../enrollments/enrollment.entity';
 import { ModuleCompletion } from '../enrollments/module-completion.entity';
+import { seedNom002Blocks } from './blocks.seed';
 
 export interface UpsertBlockDto {
   id?: string;
@@ -23,6 +25,8 @@ export class BlocksService {
     private readonly blocks: Repository<ModuleBlock>,
     @InjectRepository(CourseModuleEntity)
     private readonly modules: Repository<CourseModuleEntity>,
+    @InjectRepository(Course)
+    private readonly courses: Repository<Course>,
     @InjectRepository(BlockCompletion)
     private readonly completions: Repository<BlockCompletion>,
     @InjectRepository(Enrollment)
@@ -36,6 +40,10 @@ export class BlocksService {
       where: { moduleId },
       order: { position: 'ASC' },
     });
+  }
+
+  async seedReference() {
+    return seedNom002Blocks(this.courses, this.modules, this.blocks);
   }
 
   async listForStudent(moduleId: string, userId: string) {

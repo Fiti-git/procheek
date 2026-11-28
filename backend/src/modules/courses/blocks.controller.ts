@@ -52,4 +52,12 @@ export class BlocksController {
   ) {
     return this.svc.upsertBlocks(id, body?.blocks ?? []);
   }
+
+  // Admin: (re)seed the NOM-002 reference interactive lesson.
+  @UseGuards(AuthGuard('jwt'), RolesGuard)
+  @Roles(Role.PRINCIPAL_ADMIN)
+  @Post('admin/blocks/seed-reference')
+  async seedReference() {
+    return this.svc.seedReference();
+  }
 }

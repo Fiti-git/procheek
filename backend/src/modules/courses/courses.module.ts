@@ -30,7 +30,10 @@ import { CertificatesModule } from '../certificates/certificates.module';
 })
 export class CoursesModule implements OnModuleInit {
   private readonly logger = new Logger(CoursesModule.name);
-  constructor(private readonly courses: CoursesService) {}
+  constructor(
+    private readonly courses: CoursesService,
+    private readonly blocks: BlocksService,
+  ) {}
 
   async onModuleInit() {
     const res = await this.courses.seedIfEmpty();
@@ -40,6 +43,14 @@ export class CoursesModule implements OnModuleInit {
     const mods = await this.courses.seedModulesIfEmpty();
     if (mods.modulesCreated > 0) {
       this.logger.log(`Course modules seeded (${mods.modulesCreated} modules / ${mods.coursesSeeded} courses)`);
+    }
+    try {
+      const b = await this.blocks.seedReference();
+      if (b.modulesSeeded > 0) {
+        this.logger.log(`Interactive blocks seeded on ${b.modulesSeeded} NOM-002 module(s)`);
+      }
+    } catch (e) {
+      this.logger.warn(`Block seed skipped: ${(e as Error).message}`);
     }
   }
 }
