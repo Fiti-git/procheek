@@ -20,6 +20,26 @@ import { SentryExceptionFilter } from './common/sentry.filter';
 import { runSqlMigrations } from './database/run-migrations';
 
 async function bootstrap() {
+  // Fail fast in production if critical secrets are missing/weak, so the app
+  // never runs with forgeable tokens or an unusable key vault.
+  if (process.env.NODE_ENV === 'production') {
+    const jwt = process.env.JWT_SECRET;
+    if (!jwt || jwt.length < 16 || jwt === 'dev-secret') {
+      // eslint-disable-next-line no-console
+      console.error(
+        '[security] JWT_SECRET must be set to a strong value in production.',
+      );
+      process.exit(1);
+    }
+    const enc = process.env.APP_ENCRYPTION_KEY;
+    if (!enc || enc.length < 16) {
+      // eslint-disable-next-line no-console
+      console.warn(
+        '[security] APP_ENCRYPTION_KEY is unset/weak — the admin key vault will be unavailable.',
+      );
+    }
+  }
+
   try {
     const { applied } = await runSqlMigrations();
     if (applied.length) {
@@ -34,6 +54,11 @@ async function bootstrap() {
   const app = await NestFactory.create(AppModule, {
     bodyParser: false,
   });
+  // Security headers (CSP, HSTS, X-Frame-Options, etc.). This is a JSON API
+  // behind nginx, so the default CSP is safe and does not serve HTML.
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const helmet = require('helmet');
+  app.use(helmet());
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const express = require('express');
   // Preserve raw body only for the webhook route so HMAC verification stays exact.
