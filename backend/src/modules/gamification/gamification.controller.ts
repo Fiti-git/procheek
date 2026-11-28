@@ -12,4 +12,10 @@ export class GamificationController {
     const user = req.user as { userId: string };
     return this.svc.summary(user.userId);
   }
+
+  @Get('calendar')
+  calendar(@Req() req: any) {
+    const user = req.user as { userId: string };
+    return this.svc.calendar(user.userId);
+  }
 }

@@ -14,6 +14,7 @@ import { RoleGate } from "@/components/RoleGate";
 import { LearnerStatsBar } from "@/components/LearnerStatsBar";
 import { ResumeBanner } from "@/components/ResumeBanner";
 import { NudgeBanner } from "@/components/NudgeBanner";
+import { StreakCalendar } from "@/components/StreakCalendar";
 
 type EnrollmentRow = {
   id: string;
@@ -138,6 +139,8 @@ function MyCoursesPageInner() {
       <NudgeBanner />
 
       <LearnerStatsBar />
+
+      <StreakCalendar />
 
       <ResumeBanner />
 

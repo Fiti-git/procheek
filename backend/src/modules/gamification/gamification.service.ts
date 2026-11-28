@@ -1,10 +1,12 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { Between, Repository } from 'typeorm';
 import { LearnerStats } from './learner-stats.entity';
+import { LearnerActivity } from './learner-activity.entity';
 
 const XP_PER_LESSON = 50;
 const XP_PER_BLOCK = 10;
+const DAILY_GOAL_ACTIONS = 3; // actions that count as "goal met" for the day
 
 export interface BadgeDef {
   code: string;
@@ -61,7 +63,23 @@ export class GamificationService {
   constructor(
     @InjectRepository(LearnerStats)
     private readonly stats: Repository<LearnerStats>,
+    @InjectRepository(LearnerActivity)
+    private readonly activity: Repository<LearnerActivity>,
   ) {}
+
+  /** Records (or increments) today's activity row for the streak calendar. */
+  private async recordActivity(userId: string) {
+    const day = todayStr();
+    const existing = await this.activity.findOne({ where: { userId, day } });
+    if (existing) {
+      existing.actions += 1;
+      await this.activity.save(existing);
+    } else {
+      await this.activity.save(
+        this.activity.create({ userId, day, actions: 1 }),
+      );
+    }
+  }
 
   async get(userId: string): Promise<LearnerStats> {
     let s = await this.stats.findOne({ where: { userId } });
@@ -95,6 +113,39 @@ export class GamificationService {
     };
   }
 
+  /**
+   * Study-streak calendar: a map of day -> actions for the last `days` days,
+   * plus today's daily-goal status.
+   */
+  async calendar(userId: string, days = 70) {
+    const end = new Date();
+    const start = new Date(end.getTime() - (days - 1) * 86400000);
+    const startStr = start.toISOString().slice(0, 10);
+    const endStr = end.toISOString().slice(0, 10);
+    const rows = await this.activity.find({
+      where: { userId, day: Between(startStr, endStr) },
+    });
+    const byDay: Record<string, number> = {};
+    for (const r of rows) byDay[r.day] = r.actions;
+
+    const today = todayStr();
+    const todayActions = byDay[today] ?? 0;
+    const s = await this.get(userId);
+
+    return {
+      startDate: startStr,
+      endDate: endStr,
+      days: byDay,
+      activeDays: rows.length,
+      streakDays: s.streakDays,
+      dailyGoal: {
+        target: DAILY_GOAL_ACTIONS,
+        progress: Math.min(todayActions, DAILY_GOAL_ACTIONS),
+        met: todayActions >= DAILY_GOAL_ACTIONS,
+      },
+    };
+  }
+
   /** Called when a block is completed. Awards XP + updates streak. */
   async onBlockComplete(userId: string) {
     const s = await this.get(userId);
@@ -102,6 +153,7 @@ export class GamificationService {
     this.touchStreak(s);
     const newBadges = this.evaluateBadges(s);
     await this.stats.save(s);
+    await this.recordActivity(userId);
     return { awarded: XP_PER_BLOCK, newBadges };
   }
 
@@ -113,6 +165,7 @@ export class GamificationService {
     this.touchStreak(s);
     const newBadges = this.evaluateBadges(s);
     await this.stats.save(s);
+    await this.recordActivity(userId);
     return {
       awarded: XP_PER_LESSON,
       newBadges,
