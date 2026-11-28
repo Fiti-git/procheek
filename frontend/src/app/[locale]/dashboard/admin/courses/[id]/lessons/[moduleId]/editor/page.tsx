@@ -22,6 +22,8 @@ import {
   Sparkles,
   Loader2,
   X,
+  BookOpen,
+  ChevronDown,
 } from "lucide-react";
 import { apiGet, apiPost, apiPut } from "@/lib/api";
 import { cn } from "@/lib/cn";
@@ -35,6 +37,39 @@ interface EditorBlock {
   required: boolean;
   payload: any;
 }
+
+// Plain-Spanish help for each block type, shown in the editor so a
+// non-technical admin knows what each one does and how to fill it.
+const BLOCK_HELP: Partial<Record<BlockType, string>> = {
+  text: "Un párrafo de explicación. Úsalo para introducir un tema.",
+  callout: "Un aviso o dato clave resaltado. Para advertencias importantes.",
+  reveal_card:
+    "Una tarjeta que el alumno toca para ver la respuesta. Escribe la pregunta en el frente y la respuesta en el reverso.",
+  question:
+    "Pregunta de opción múltiple. Marca la casilla de la opción correcta. El alumno no avanza hasta responder bien. Opcional: activa temporizador y nivel de confianza.",
+  ordering:
+    "El alumno acomoda pasos en orden. Escríbelos en el ORDEN CORRECTO; el alumno los verá mezclados.",
+  flashcard_deck:
+    "Un mazo de tarjetas de repaso (concepto → explicación) para estudiar antes del examen.",
+  hotspot:
+    "Una imagen con zonas tocables. Pega la URL de la imagen y define zonas con su información.",
+  matching:
+    "El alumno une parejas (izquierda ↔ derecha). La columna derecha se muestra mezclada.",
+  scenario:
+    "Una situación con decisiones y consecuencias. Cada opción lleva a otro paso o a un final (bueno/malo).",
+  find_hazards:
+    "El alumno toca cada peligro en una imagen. Pega la URL de la imagen y marca las zonas de peligro.",
+  sorting:
+    "El alumno arrastra elementos a su categoría correcta (ej. seguro/inseguro).",
+  fill_blank:
+    "El alumno completa una frase. Escribe el texto y marca dónde van los espacios en blanco con su respuesta.",
+  label_diagram:
+    "El alumno arrastra etiquetas a puntos de una imagen. Define los puntos (x, y en %) y sus etiquetas.",
+  slider:
+    "El alumno estima un valor en una barra. Define el mínimo, máximo y la respuesta correcta con su tolerancia.",
+  interactive_video:
+    "Un video que se pausa para hacer preguntas. Pega la URL del video y agrega puntos de control con su pregunta.",
+};
 
 const BLOCK_PRESETS: {
   type: BlockType;
@@ -339,6 +374,8 @@ export default function LessonEditor({
         </div>
       )}
 
+      <EditorGuide />
+
       <CourseAiRules courseId={courseId} />
 
       <div className="space-y-4">
@@ -366,6 +403,7 @@ export default function LessonEditor({
             <button
               key={p.type}
               onClick={() => addBlock(p.type)}
+              title={BLOCK_HELP[p.type] || ""}
               className="inline-flex items-center gap-2 rounded-lg border border-ink-200 px-3 py-2 text-sm hover:border-brand-400 hover:bg-brand-50"
             >
               <p.icon className="h-4 w-4 text-brand-500" /> {p.label}
@@ -634,6 +672,13 @@ function BlockEditor({
           </button>
         </div>
       </div>
+
+      {BLOCK_HELP[block.blockType] && (
+        <p className="mb-3 flex items-start gap-1.5 rounded-lg bg-brand-50/60 px-3 py-2 text-xs text-ink-600">
+          <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-brand-500" />
+          {BLOCK_HELP[block.blockType]}
+        </p>
+      )}
 
       {(block.blockType === "text" || block.blockType === "callout") && (
         <textarea
@@ -1339,6 +1384,95 @@ function FlashcardEditor({
       >
         <Plus className="h-3 w-3" /> Agregar tarjeta
       </button>
+    </div>
+  );
+}
+
+function EditorGuide() {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="mb-4 overflow-hidden rounded-xl border border-ink-200 bg-white">
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        className="flex w-full items-center gap-2 px-4 py-3 text-left text-sm font-medium text-ink-800"
+      >
+        <BookOpen className="h-4 w-4 text-brand-600" />
+        ¿Cómo creo una buena lección? (guía rápida)
+        <ChevronDown
+          className={cn(
+            "ml-auto h-4 w-4 text-ink-400 transition-transform",
+            open && "rotate-180",
+          )}
+        />
+      </button>
+      {open && (
+        <div className="space-y-4 border-t border-ink-100 px-4 py-4 text-sm text-ink-700">
+          <div>
+            <p className="mb-1 font-semibold text-ink-900">Pasos para crear la lección</p>
+            <ol className="list-inside list-decimal space-y-1 text-ink-600">
+              <li>
+                Opcional: usa <strong>«Generar con IA»</strong> — pega el texto de
+                la norma o un manual y la IA arma la lección. Luego revísala.
+              </li>
+              <li>
+                Agrega bloques con el panel de abajo. Combina explicaciones con
+                actividades para que el alumno participe, no solo lea.
+              </li>
+              <li>
+                Marca como <strong>«Obligatorio para avanzar»</strong> los bloques
+                que el alumno debe completar.
+              </li>
+              <li>
+                Usa <strong>«Vista previa»</strong> para ver la lección como el
+                alumno, y <strong>«Guardar»</strong> cuando esté lista.
+              </li>
+            </ol>
+          </div>
+
+          <div>
+            <p className="mb-1 font-semibold text-ink-900">Tipos de actividad disponibles</p>
+            <ul className="space-y-1 text-ink-600">
+              <li>
+                <strong>Texto / Nota:</strong> explica un tema o resalta un aviso.
+              </li>
+              <li>
+                <strong>Tarjeta, Pregunta, Relacionar, Ordenar:</strong> práctica
+                de conceptos; el alumno debe acertar para avanzar.
+              </li>
+              <li>
+                <strong>Tarjetas de repaso, Completar frase, Clasificar:</strong>
+                refuerzan la memoria y la terminología.
+              </li>
+              <li>
+                <strong>Imagen interactiva, Buscar peligros, Etiquetar:</strong>
+                actividades sobre una imagen (pega la URL de la imagen).
+              </li>
+              <li>
+                <strong>Escenario:</strong> una situación real con decisiones y
+                consecuencias.
+              </li>
+              <li>
+                <strong>Barra de estimación, Video interactivo:</strong> estimar un
+                valor o un video que se pausa para preguntar.
+              </li>
+            </ul>
+          </div>
+
+          <div>
+            <p className="mb-1 font-semibold text-ink-900">Consejos</p>
+            <ul className="list-inside list-disc space-y-1 text-ink-600">
+              <li>En las preguntas, marca la casilla de la opción correcta.</li>
+              <li>En «Ordenar», escribe los pasos en el orden correcto.</li>
+              <li>El «Texto de narración» es lo que leerá la voz al alumno.</li>
+              <li>
+                Las «Reglas de IA de este curso» (arriba) ajustan cómo responde el
+                Coach IA solo en este curso.
+              </li>
+            </ul>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
