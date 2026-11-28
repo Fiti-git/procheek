@@ -10,6 +10,7 @@ import {
   Lock,
   Award,
   Download,
+  Brain,
 } from "lucide-react";
 import { imageForCourse } from "@/lib/images";
 import { CourseImage } from "@/components/CourseImage";
@@ -496,6 +497,25 @@ export default function CoursePlayerPage({
                 })}
               </ul>
             </div>
+
+            {/* AI practice exam entry point */}
+            <Link
+              href={`/dashboard/courses/${course.id}/practice`}
+              className="mt-4 flex items-center gap-3 rounded-xl border border-brand-200 bg-gradient-to-r from-brand-50 to-white p-4 transition-colors hover:border-brand-400"
+            >
+              <div className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-brand-600 text-white">
+                <Brain className="h-5 w-5" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-sm font-semibold text-ink-900">
+                  Examen de práctica con IA
+                </div>
+                <div className="text-xs text-ink-500">
+                  Prepárate antes del examen real
+                </div>
+              </div>
+              <ChevronRight className="ml-auto h-4 w-4 text-brand-600" />
+            </Link>
           </aside>
         </div>
       )}

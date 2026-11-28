@@ -27,6 +27,7 @@ import { SettingsModule } from './modules/settings/settings.module';
 import { TtsModule } from './modules/tts/tts.module';
 import { AiAuthoringModule } from './modules/ai-authoring/ai-authoring.module';
 import { AiPolicyModule } from './modules/ai-policy/ai-policy.module';
+import { AiPracticeModule } from './modules/ai-practice/ai-practice.module';
 
 @Module({
   imports: [
@@ -70,6 +71,7 @@ import { AiPolicyModule } from './modules/ai-policy/ai-policy.module';
     TtsModule,
     AiAuthoringModule,
     AiPolicyModule,
+    AiPracticeModule,
   ],
 })
 export class AppModule {}
