@@ -11,6 +11,7 @@ import {
   RefreshCw,
   BookOpen,
   Trophy,
+  Sparkles,
 } from "lucide-react";
 import { apiPost } from "@/lib/api";
 import { cn } from "@/lib/cn";
@@ -57,6 +58,27 @@ export default function PracticePage({
   const [loading, setLoading] = useState(false);
   const [grading, setGrading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [explain, setExplain] = useState<Record<string, string>>({});
+  const [explaining, setExplaining] = useState<string | null>(null);
+
+  const reviewTopic = async (topic: string) => {
+    if (explain[topic]) return;
+    setExplaining(topic);
+    try {
+      const r = await apiPost<{ explanation: string }>(
+        `/practice/courses/${courseId}/explain`,
+        { topic },
+      );
+      setExplain((e) => ({ ...e, [topic]: r.explanation }));
+    } catch {
+      setExplain((e) => ({
+        ...e,
+        [topic]: "No se pudo generar el repaso. Revisa la lección.",
+      }));
+    } finally {
+      setExplaining(null);
+    }
+  };
 
   const start = async () => {
     setLoading(true);
@@ -170,11 +192,35 @@ export default function PracticePage({
               <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-ink-900">
                 <BookOpen className="h-4 w-4 text-brand-600" /> Qué repasar
               </div>
-              <ul className="list-inside list-disc text-sm text-ink-700">
+              <div className="space-y-2">
                 {result.reviewTopics.map((t) => (
-                  <li key={t}>{t}</li>
+                  <div key={t}>
+                    <button
+                      type="button"
+                      onClick={() => reviewTopic(t)}
+                      disabled={explaining === t}
+                      className="flex w-full items-center justify-between gap-2 rounded-lg border border-ink-100 bg-white px-3 py-2 text-left text-sm text-ink-800 transition-colors hover:border-brand-300 hover:bg-brand-50 disabled:opacity-60"
+                    >
+                      <span className="flex items-center gap-2">
+                        <Sparkles className="h-4 w-4 shrink-0 text-brand-500" />
+                        {t}
+                      </span>
+                      {explaining === t ? (
+                        <Loader2 className="h-4 w-4 animate-spin text-ink-400" />
+                      ) : (
+                        <span className="shrink-0 text-xs font-medium text-brand-600">
+                          {explain[t] ? "✓" : "Explícame"}
+                        </span>
+                      )}
+                    </button>
+                    {explain[t] && (
+                      <div className="mt-1 rounded-lg bg-brand-50 p-3 text-sm text-ink-700">
+                        {explain[t]}
+                      </div>
+                    )}
+                  </div>
                 ))}
-              </ul>
+              </div>
             </div>
           )}
           <button

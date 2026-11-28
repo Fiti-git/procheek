@@ -294,6 +294,98 @@ export class AiPracticeService {
     return objs;
   }
 
+  /**
+   * Deeper AI explanation of a topic the student got wrong, grounded in the
+   * course and kept within the safety scope by the policy guardrails.
+   */
+  async explainTopic(
+    courseId: string,
+    topic: string,
+    userId: string | null,
+  ): Promise<{ explanation: string }> {
+    const policy = await this.policy.get();
+    if (!policy.coachEnabled) {
+      return {
+        explanation:
+          'El repaso con IA está desactivado por el administrador. Consulta la lección o a tu capacitador.',
+      };
+    }
+    const clean = (topic || '').trim().slice(0, 120);
+    if (!clean) throw new BadRequestException('Tema vacío');
+
+    const course = await this.courses.findOne({ where: { id: courseId } });
+    const apiKey = await this.settings.resolve('anthropic_api_key');
+    if (!apiKey) {
+      return {
+        explanation:
+          'Repasa este tema en la lección correspondiente del curso. El repaso con IA no está disponible ahora.',
+      };
+    }
+
+    const system = [
+      'Eres un tutor de seguridad laboral mexicana (STPS/NOM). Un estudiante falló una pregunta sobre un tema y quiere entenderlo mejor.',
+      'Explica el tema de forma clara y breve (máx 4 frases), con un ejemplo práctico del centro de trabajo.',
+      'Español de México. No inventes datos. Responde solo el texto, sin encabezados.',
+      course?.aiRules?.trim()
+        ? `Reglas del curso: ${course.aiRules.trim()}`
+        : '',
+      this.policy.buildGuardrails(policy),
+    ].join('\n');
+
+    try {
+      const res = await fetch('https://api.anthropic.com/v1/messages', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-api-key': apiKey,
+          'anthropic-version': '2023-06-01',
+        },
+        body: JSON.stringify({
+          model: MODEL_ID,
+          max_tokens: 400,
+          system,
+          messages: [
+            {
+              role: 'user',
+              content: `Curso: ${course?.titleEs ?? ''}. Explícame mejor el tema: "${clean}".`,
+            },
+          ],
+        }),
+      });
+      if (!res.ok) {
+        return {
+          explanation:
+            'No se pudo generar el repaso ahora. Intenta de nuevo o revisa la lección.',
+        };
+      }
+      const data = (await res.json()) as {
+        content?: Array<{ type: string; text?: string }>;
+        usage?: { input_tokens?: number; output_tokens?: number };
+      };
+      const text =
+        (data.content || [])
+          .filter((c) => c.type === 'text')
+          .map((c) => c.text)
+          .join('')
+          .trim() || 'Revisa este tema en la lección del curso.';
+      await this.usage.record({
+        kind: 'practice_review',
+        userId,
+        input: `repaso: ${clean}`,
+        summary: text.slice(0, 80),
+        courseId,
+        inputTokens: data.usage?.input_tokens ?? 0,
+        outputTokens: data.usage?.output_tokens ?? 0,
+      });
+      return { explanation: text.slice(0, 600) };
+    } catch {
+      return {
+        explanation:
+          'No se pudo generar el repaso ahora. Revisa la lección del curso.',
+      };
+    }
+  }
+
   private parse(raw: string): Array<{
     prompt: string;
     options: { id: string; text: string }[];

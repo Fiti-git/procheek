@@ -20,4 +20,18 @@ export class AiPracticeController {
   ) {
     return this.svc.grade(body?.examId ?? '', body?.answers ?? {});
   }
+
+  // Student: a deeper AI explanation of a weak topic after the exam.
+  @Post('courses/:courseId/explain')
+  async explain(
+    @Param('courseId') courseId: string,
+    @Body() body: { topic?: string },
+    @Req() req: any,
+  ) {
+    return this.svc.explainTopic(
+      courseId,
+      body?.topic ?? '',
+      req.user?.userId ?? null,
+    );
+  }
 }
