@@ -406,19 +406,23 @@ export default function CoursePlayerPage({
                   >
                     Comenzar examen
                   </Link>
-                ) : done.has(currentModule?.position ?? 0) ? (
+                ) : (
+                  <Link
+                    href={`/dashboard/courses/${course.id}/learn/${currentModule?.id}`}
+                    className="btn-primary inline-flex items-center gap-2"
+                  >
+                    <Play className="h-4 w-4" />
+                    {done.has(currentModule?.position ?? 0)
+                      ? "Repasar lección interactiva"
+                      : "Comenzar lección interactiva"}
+                  </Link>
+                )}
+                {!isExamModule && done.has(currentModule?.position ?? 0) && (
                   <button
                     disabled
                     className="btn-secondary inline-flex items-center gap-2"
                   >
-                    <Check className="h-4 w-4" /> Módulo completado
-                  </button>
-                ) : (
-                  <button
-                    onClick={markComplete}
-                    className="btn-primary inline-flex items-center gap-2"
-                  >
-                    Marcar completado
+                    <Check className="h-4 w-4" /> Completado
                   </button>
                 )}
                 {canStartExam && !isExamModule && (

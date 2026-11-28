@@ -12,6 +12,7 @@ import { apiGet, apiPost } from "@/lib/api";
 import { useToast } from "@/components/ui/Toast";
 import { RoleGate } from "@/components/RoleGate";
 import { LearnerStatsBar } from "@/components/LearnerStatsBar";
+import { ResumeBanner } from "@/components/ResumeBanner";
 
 type EnrollmentRow = {
   id: string;
@@ -134,6 +135,8 @@ function MyCoursesPageInner() {
       </div>
 
       <LearnerStatsBar />
+
+      <ResumeBanner />
 
       <div className="inline-flex rounded-lg border border-line p-1 mb-6 bg-white">
         {(
