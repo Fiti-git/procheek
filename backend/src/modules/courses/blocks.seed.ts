@@ -398,6 +398,31 @@ export async function seedNom002Blocks(
       seeded++;
     }
 
+    const hasFindHazards =
+      (await blocks.count({
+        where: { moduleId: m1.id, blockType: 'find_hazards' },
+      })) > 0;
+    if (!hasFindHazards) {
+      await blocks.save(
+        blocks.create({
+          moduleId: m1.id,
+          position: 12,
+          blockType: 'find_hazards',
+          required: true,
+          narrationEs: 'Toca cada peligro en la escena.',
+          payload: {
+            prompt: 'Toca cada peligro en la escena',
+            imageUrl: '/images/industries/industry-fire.jpg',
+            hazards: [
+              { id: 'h1', x: 28, y: 55, w: 14, h: 14, label: 'Fuego' },
+              { id: 'h2', x: 42, y: 22, w: 12, h: 18, label: 'Humo' },
+            ],
+          },
+        }),
+      );
+      seeded++;
+    }
+
     const hasLabel =
       (await blocks.count({
         where: { moduleId: m1.id, blockType: 'label_diagram' },
