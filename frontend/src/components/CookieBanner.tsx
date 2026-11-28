@@ -17,6 +17,17 @@ export function CookieBanner() {
     }
   }, []);
 
+  // While the banner is visible, reserve space at the bottom of the page so it
+  // never covers interactive content (lesson answer options, Next button, etc.).
+  React.useEffect(() => {
+    if (!visible) return;
+    const prev = document.body.style.paddingBottom;
+    document.body.style.paddingBottom = "7rem";
+    return () => {
+      document.body.style.paddingBottom = prev;
+    };
+  }, [visible]);
+
   const accept = () => {
     try {
       window.localStorage.setItem(STORAGE_KEY, "1");
