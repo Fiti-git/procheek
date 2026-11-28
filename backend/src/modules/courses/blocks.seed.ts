@@ -69,6 +69,9 @@ export async function seedNom002Blocks(
           prompt:
             '¿Cuál de estos NO forma parte del triángulo del fuego?',
           multi: false,
+          timed: true,
+          timeSeconds: 20,
+          confidence: true,
           options: [
             { id: 'a', text: 'Combustible', correct: false },
             { id: 'b', text: 'Oxígeno', correct: false },

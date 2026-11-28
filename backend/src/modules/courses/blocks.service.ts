@@ -101,12 +101,19 @@ export class BlocksService {
           prompt?: string;
           options?: Array<{ id: string; text: string }>;
           multi?: boolean;
+          timed?: boolean;
+          timeSeconds?: number;
+          confidence?: boolean;
         };
         return {
           ...base,
           payload: {
             prompt: payload.prompt,
             multi: !!payload.multi,
+            // Pass through the interaction flags (no answers here).
+            timed: !!payload.timed,
+            timeSeconds: payload.timeSeconds,
+            confidence: !!payload.confidence,
             options: (payload.options || []).map((o) => ({
               id: o.id,
               text: o.text,

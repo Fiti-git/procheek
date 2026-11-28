@@ -97,6 +97,9 @@ test("student completes an interactive lesson", async ({ page, request }) => {
     });
     await combustible.scrollIntoViewIfNeeded();
     await combustible.click();
+    // If the question asks for a confidence rating, pick one.
+    const conf1 = page.getByRole("button", { name: /más o menos/i });
+    if (await conf1.isVisible().catch(() => false)) await conf1.click();
     await responder.click();
     await expect(page.getByText(/no es correcto/i)).toBeVisible();
 
@@ -108,6 +111,8 @@ test("student completes an interactive lesson", async ({ page, request }) => {
     });
     await nitrogeno.scrollIntoViewIfNeeded();
     await nitrogeno.click();
+    const conf2 = page.getByRole("button", { name: /muy seguro/i });
+    if (await conf2.isVisible().catch(() => false)) await conf2.click();
     await page.getByRole("button", { name: /^responder$/i }).click();
     await expect(page.getByText(/¡correcto!/i)).toBeVisible();
   }

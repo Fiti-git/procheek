@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Check,
   Info,
@@ -19,6 +19,7 @@ import {
   Search,
   FolderInput,
   Pencil,
+  Clock,
 } from "lucide-react";
 import { cn } from "@/lib/cn";
 import type {
@@ -171,17 +172,39 @@ export function HotspotBlock({ block, onComplete }: BlockProps) {
   );
 }
 
-// ---- question ----
+// ---- question (optionally timed + confidence rating) ----
 export function QuestionBlock({ block, onComplete }: BlockProps) {
   const prompt = (block.payload.prompt as string) || "";
   const options = (block.payload.options as QuestionOption[]) || [];
   const multi = !!block.payload.multi;
+  const timed = !!block.payload.timed;
+  const timeSeconds =
+    typeof block.payload.timeSeconds === "number"
+      ? (block.payload.timeSeconds as number)
+      : 20;
+  const askConfidence = !!block.payload.confidence;
+
   const [selected, setSelected] = useState<string[]>([]);
   const [submitted, setSubmitted] = useState(block.completed);
+  const [confidence, setConfidence] = useState<string | null>(null);
+  const [timeLeft, setTimeLeft] = useState(timeSeconds);
   const [feedback, setFeedback] = useState<{
     correct: boolean;
     msg: string;
   } | null>(null);
+
+  // Countdown for timed questions (stops once submitted/answered correctly).
+  useEffect(() => {
+    if (!timed || (submitted && feedback?.correct)) return;
+    if (timeLeft <= 0) {
+      // Time's up → auto-submit whatever is selected (counts as an attempt).
+      void submit(true);
+      return;
+    }
+    const t = setTimeout(() => setTimeLeft((s) => s - 1), 1000);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [timed, timeLeft, submitted, feedback?.correct]);
 
   const toggle = (id: string) => {
     if (submitted && feedback?.correct) return;
@@ -194,9 +217,15 @@ export function QuestionBlock({ block, onComplete }: BlockProps) {
     }
   };
 
-  const submit = async () => {
-    if (selected.length === 0) return;
-    const result = { chosen: multi ? selected : selected[0] };
+  const submit = async (timeout = false) => {
+    if (!timeout && selected.length === 0) return;
+    if (askConfidence && !confidence && !timeout) return;
+    const result = {
+      chosen: multi ? selected : selected[0] ?? null,
+      confidence,
+      timedOut: timeout,
+      timeLeft: timed ? timeLeft : undefined,
+    };
     try {
       const res = await onCompleteReturn(onComplete, result);
       const correct = res?.correct !== false;
@@ -212,6 +241,8 @@ export function QuestionBlock({ block, onComplete }: BlockProps) {
           setSubmitted(false);
           setFeedback(null);
           setSelected([]);
+          setConfidence(null);
+          if (timed) setTimeLeft(timeSeconds);
         }, 2200);
       }
     } catch {
@@ -220,12 +251,40 @@ export function QuestionBlock({ block, onComplete }: BlockProps) {
     }
   };
 
+  const timePct = Math.round((timeLeft / timeSeconds) * 100);
+  const answered = submitted && !!feedback?.correct;
+
   return (
     <div className="rounded-xl border border-ink-100 bg-white p-5">
-      <div className="flex gap-2 items-start mb-4">
-        <HelpCircle className="h-5 w-5 text-brand-500 shrink-0 mt-0.5" />
-        <p className="font-medium text-ink-900">{prompt}</p>
+      <div className="mb-4 flex items-start justify-between gap-2">
+        <div className="flex items-start gap-2">
+          <HelpCircle className="h-5 w-5 shrink-0 text-brand-500 mt-0.5" />
+          <p className="font-medium text-ink-900">{prompt}</p>
+        </div>
+        {timed && !answered && (
+          <span
+            className={cn(
+              "flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-xs font-bold tabular-nums",
+              timeLeft <= 5
+                ? "bg-red-50 text-red-600"
+                : "bg-ink-100 text-ink-600",
+            )}
+          >
+            <Clock className="h-3.5 w-3.5" /> {timeLeft}s
+          </span>
+        )}
       </div>
+      {timed && !answered && (
+        <div className="mb-3 h-1.5 overflow-hidden rounded-full bg-ink-100">
+          <div
+            className={cn(
+              "h-full rounded-full transition-all duration-1000 ease-linear",
+              timeLeft <= 5 ? "bg-red-500" : "bg-brand-500",
+            )}
+            style={{ width: `${timePct}%` }}
+          />
+        </div>
+      )}
       <div className="space-y-2">
         {options.map((o) => {
           const isSel = selected.includes(o.id);
@@ -267,11 +326,43 @@ export function QuestionBlock({ block, onComplete }: BlockProps) {
           {feedback.msg}
         </div>
       )}
-      {!(submitted && feedback?.correct) && (
+      {/* Confidence rating — shown once an option is picked, before submit. */}
+      {askConfidence && !answered && selected.length > 0 && (
+        <div className="mt-4">
+          <p className="mb-2 text-xs font-medium text-ink-500">
+            ¿Qué tan seguro estás?
+          </p>
+          <div className="flex gap-2">
+            {[
+              { id: "low", label: "Adivinando" },
+              { id: "medium", label: "Más o menos" },
+              { id: "high", label: "Muy seguro" },
+            ].map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                onClick={() => setConfidence(c.id)}
+                className={cn(
+                  "rounded-full border px-3 py-1 text-xs transition-colors",
+                  confidence === c.id
+                    ? "border-brand-500 bg-brand-50 text-brand-700"
+                    : "border-ink-200 text-ink-600 hover:border-ink-300",
+                )}
+              >
+                {c.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {!answered && (
         <button
           type="button"
-          onClick={submit}
-          disabled={selected.length === 0}
+          onClick={() => submit()}
+          disabled={
+            selected.length === 0 || (askConfidence && !confidence)
+          }
           className="mt-4 rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-40 hover:bg-brand-700"
         >
           Responder
