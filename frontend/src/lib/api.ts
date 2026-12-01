@@ -44,6 +44,12 @@ function authHeaders(): Record<string, string> {
 
 async function handle(res: Response) {
   if (!res.ok) {
+    // Session expired / invalid token: clear it and send the user to login.
+    // Keyed off the real backend auth response, so it fires exactly when the
+    // JWT has expired — no guessing with client timers.
+    if (res.status === 401) {
+      handleSessionExpired();
+    }
     let msg = `${res.status} ${res.statusText}`;
     try {
       const body = await res.json();
@@ -179,6 +185,35 @@ export function logout() {
   if (typeof window === "undefined") return;
   window.localStorage.removeItem("procheck_token");
   window.localStorage.removeItem("procheck_user");
+}
+
+/**
+ * Clears the session and redirects to the login page. Used both for an
+ * explicit logout button and automatically when the backend returns 401
+ * (session/token expired). Preserves the current locale in the path.
+ */
+let sessionExpiredHandled = false;
+export function handleSessionExpired() {
+  if (typeof window === "undefined") return;
+  // Avoid redirect loops if several requests 401 at once, and don't bounce
+  // a user who is already on an auth page.
+  if (sessionExpiredHandled) return;
+  const path = window.location.pathname;
+  const locale = path.split("/")[1] === "en" ? "en" : "es";
+  if (/\/(login|register|forgot-password|reset-password|change-password)(\/|$)/.test(path)) {
+    return;
+  }
+  sessionExpiredHandled = true;
+  logout();
+  window.location.href = `/${locale}/login?expired=1`;
+}
+
+export function logoutAndRedirect() {
+  if (typeof window === "undefined") return;
+  const path = window.location.pathname;
+  const locale = path.split("/")[1] === "en" ? "en" : "es";
+  logout();
+  window.location.href = `/${locale}/login`;
 }
 
 export function getCurrentUser(): CurrentUser | null {

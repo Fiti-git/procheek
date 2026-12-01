@@ -30,6 +30,7 @@ function LoginInner() {
   const searchParams = useSearchParams();
   const returnTo = searchParams.get("returnTo");
   const changed = searchParams.get("changed") === "1";
+  const expired = searchParams.get("expired") === "1";
   const [step, setStep] = useState<1 | 2>(1);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -95,6 +96,12 @@ function LoginInner() {
       {changed && (
         <div className="mt-6 text-sm text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">
           Contraseña actualizada. Inicia sesión con tu nueva contraseña.
+        </div>
+      )}
+
+      {expired && !changed && (
+        <div className="mt-6 text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+          Tu sesión expiró por inactividad. Inicia sesión de nuevo para continuar.
         </div>
       )}
 
