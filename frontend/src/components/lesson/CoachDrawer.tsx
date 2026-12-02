@@ -83,8 +83,9 @@ export function CoachDrawer({ moduleId }: { moduleId: string }) {
       <button
         type="button"
         onClick={() => setOpen(true)}
+        style={{ bottom: "calc(5rem + env(safe-area-inset-bottom, 0px))" }}
         className={cn(
-          "fixed bottom-6 right-6 z-40 flex items-center gap-2 rounded-full bg-brand-600 px-5 py-3 text-white shadow-lg hover:bg-brand-700 transition-all",
+          "fixed right-6 z-50 flex items-center gap-2 rounded-full bg-brand-600 px-5 py-3 text-white shadow-lg hover:bg-brand-700 transition-all",
           open && "hidden",
         )}
       >
