@@ -4,7 +4,6 @@ import * as React from "react";
 import {
   Bell,
   Search,
-  BadgeCheck,
   BellRing,
   Trophy,
   AlertCircle,
@@ -171,10 +170,6 @@ export function DashboardTopbar() {
         </div>
 
         <div className="ml-auto flex items-center gap-3">
-          <span className="badge-compliance">
-            <BadgeCheck className="h-3.5 w-3.5 text-coral-500" />
-            Rol de prueba
-          </span>
           <div className="relative" ref={panelRef}>
             <button
               type="button"
