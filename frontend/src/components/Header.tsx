@@ -6,14 +6,26 @@ import { useTranslations } from "next-intl";
 import { Menu, X, ArrowRight } from "lucide-react";
 import { Link, usePathname } from "@/i18n/navigation";
 import { CartBadge } from "./CartBadge";
+import { getCurrentUser } from "@/lib/api";
 
 export function Header() {
   const [scrolled, setScrolled] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [loggedIn, setLoggedIn] = useState(false);
   const t = useTranslations("Header");
   const pathname = usePathname();
   const closeBtnRef = useRef<HTMLButtonElement | null>(null);
   const openBtnRef = useRef<HTMLButtonElement | null>(null);
+
+  // Detect an existing session so the marketing header reflects it instead of
+  // always showing "Iniciar sesión" even when the user is already logged in.
+  // Gated on mount to avoid SSR hydration mismatch.
+  useEffect(() => {
+    setLoggedIn(!!getCurrentUser());
+    const sync = () => setLoggedIn(!!getCurrentUser());
+    window.addEventListener("storage", sync);
+    return () => window.removeEventListener("storage", sync);
+  }, []);
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 40);
@@ -101,10 +113,10 @@ export function Header() {
           <div className="flex items-center gap-2 md:gap-3">
             <CartBadge />
             <Link
-              href="/login"
+              href={loggedIn ? "/dashboard" : "/login"}
               className="hidden sm:inline-flex items-center rounded-full bg-[#FBB601] hover:bg-[#D99A00] text-white font-semibold text-sm px-5 py-2 transition-all shadow-orangeGlow hover:shadow-orangeGlowLg hover:-translate-y-0.5"
             >
-              {t("signIn")}
+              {loggedIn ? t("myDashboard") : t("signIn")}
             </Link>
             <button
               ref={openBtnRef}
@@ -195,11 +207,11 @@ export function Header() {
 
           <div className="px-5 py-5 border-t border-line space-y-3">
             <Link
-              href="/login"
+              href={loggedIn ? "/dashboard" : "/login"}
               onClick={() => setMenuOpen(false)}
               className="w-full inline-flex items-center justify-center gap-2 rounded-full bg-[#FBB601] hover:bg-[#D99A00] text-white font-semibold text-sm px-5 py-3 shadow-orangeGlow transition-all"
             >
-              {t("signIn")} <ArrowRight className="h-4 w-4" />
+              {loggedIn ? t("myDashboard") : t("signIn")} <ArrowRight className="h-4 w-4" />
             </Link>
           </div>
         </div>
