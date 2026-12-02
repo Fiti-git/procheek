@@ -1,0 +1,554 @@
+===============================================================================
+PROCHECK — GUIONES DE VIDEO PARA CURSOS DE SEGURIDAD Y SALUD EN EL TRABAJO
+===============================================================================
+
+Documento de producción de locución y guiones audiovisuales.
+Idioma: Español (México). Audiencia: cliente final y equipo de producción de video.
+
+Este documento cubre los 6 cursos de PROCHECK. Para CADA curso se incluyen
+DOS secciones:
+
+  (A) NARRACIÓN PARA EL VIDEO ACTUAL (demo)
+      Guion de locución (voz en off) ajustado a la duración exacta del video
+      silente que ya existe. Pensado para ser leído por una voz TTS/IA y
+      sincronizado sobre el video de diapositivas actual. Está calculado a un
+      ritmo aproximado de 150 palabras por minuto de español hablado y dividido
+      en bloques de ~15 segundos para facilitar la sincronización.
+
+  (B) GUION DE PRODUCCIÓN (video real)
+      Storyboard profesional escena por escena para un video de capacitación
+      producido de verdad (~4 a 6 minutos), para grabar en el futuro. Formato:
+      ESCENA # | VISUAL | NARRACIÓN | DURACIÓN.
+
+NOTA IMPORTANTE: las narraciones (A) están medidas para los videos demo
+actuales; los guiones (B) son para producción real futura. Cada guion contiene
+contenido técnico real y específico de la norma correspondiente; no es texto
+genérico. Las certificaciones se emiten como constancia DC-3 (salvo la norma
+ambiental de SEMARNAT, que PROCHECK certifica con su propia constancia).
+
+===============================================================================
+CURSO 1 — NOM-001-STPS: SEGURIDAD EN LAS INSTALACIONES ELÉCTRICAS
+Video demo actual: 180 segundos (3:00)
+===============================================================================
+
+-------------------------------------------------------------------------------
+(A) NARRACIÓN PARA EL VIDEO ACTUAL (demo) — objetivo ~450 palabras / 3:00
+-------------------------------------------------------------------------------
+
+[0:00–0:15]
+Bienvenida al curso de Seguridad en las Instalaciones Eléctricas, basado en la
+Norma Oficial Mexicana NOM-cero-cero-uno de la Secretaría del Trabajo y
+Previsión Social. En los próximos minutos aprenderás a reconocer los riesgos de
+la energía eléctrica y a trabajar de forma segura.
+
+[0:15–0:30]
+La electricidad es una de las fuentes de energía más útiles, pero también una de
+las más peligrosas. Un contacto con partes energizadas puede causar lesiones
+graves o la muerte en una fracción de segundo. Por eso el trabajo eléctrico exige
+método, disciplina y respeto absoluto por el procedimiento.
+
+[0:30–0:45]
+Existen tres riesgos principales. El primero es el choque eléctrico, que ocurre
+cuando la corriente atraviesa el cuerpo y puede provocar paro cardíaco. El
+segundo es el arco eléctrico, una descarga que libera luz y calor intensos. El
+tercero son las quemaduras, internas y externas, por el paso de la corriente.
+
+[0:45–1:00]
+Para proteger a quien trabaja, la base es desenergizar el equipo antes de
+intervenirlo. Aquí entra el bloqueo y etiquetado, conocido como LOTO, por sus
+siglas en inglés. Consiste en colocar un candado y una tarjeta que impiden que el
+equipo se vuelva a energizar mientras alguien trabaja en él.
+
+[1:00–1:15]
+El procedimiento seguro se resume en las cinco reglas de oro. Regla uno:
+desconectar la fuente de alimentación. Regla dos: bloquear y etiquetar los
+dispositivos de corte para evitar reconexiones accidentales.
+
+[1:15–1:30]
+Regla tres: verificar la ausencia de tensión con un instrumento adecuado y
+probado; nunca se asume que un circuito está muerto. Regla cuatro: poner a tierra
+y en cortocircuito el equipo. Regla cinco: señalizar y delimitar la zona de
+trabajo para proteger a todos.
+
+[1:30–1:45]
+Además del procedimiento, debemos respetar las distancias de seguridad hacia
+partes energizadas. Mantener la distancia reduce el riesgo de contacto directo y
+de arco eléctrico. Nunca acerques herramientas, escaleras o el cuerpo más allá de
+lo que la instalación permite de forma segura.
+
+[1:45–2:00]
+El equipo de protección personal dieléctrico es tu última barrera. Incluye
+guantes dieléctricos certificados, botas con suela aislante y casco clase E,
+diseñado para proteger contra contactos eléctricos. Revisa siempre que tu equipo
+esté en buen estado antes de usarlo.
+
+[2:00–2:15]
+El fundamento legal es claro. La Ley Federal del Trabajo, en su artículo ciento
+treinta y dos fracción diecisiete y en el artículo quinientos doce, obliga al
+patrón a cuidar la seguridad de los trabajadores. El Reglamento Federal de
+Seguridad y Salud en el Trabajo refuerza estas obligaciones.
+
+[2:15–2:30]
+La capacitación no es un trámite: es lo que separa una jornada segura de un
+accidente. Conocer los riesgos, aplicar el bloqueo y etiquetado y usar el equipo
+correcto salva vidas, incluida la tuya y la de tus compañeros.
+
+[2:30–2:45]
+Recuerda las ideas clave: identificar el riesgo, desenergizar, bloquear,
+verificar ausencia de tensión, aterrizar, señalizar y usar EPP dieléctrico. Si
+tienes cualquier duda, detente y consulta antes de actuar.
+
+[2:45–3:00]
+Al terminar este curso presentarás una evaluación. Al aprobarla, PROCHECK emitirá
+tu constancia DC-tres, que acredita formalmente tu capacitación. Gracias por tu
+compromiso con la seguridad. Nos vemos en la evaluación.
+
+-------------------------------------------------------------------------------
+(B) GUION DE PRODUCCIÓN (video real) — NOM-001-STPS — objetivo ~4:30–5:30
+-------------------------------------------------------------------------------
+
+ESCENA 1 | VISUAL: Plano cerrado de un tablero eléctrico industrial encendido, con un leve zumbido; corte rápido a la mano de un trabajador acercándose a un interruptor. Texto en pantalla: "¿Sabes lo que hay detrás de este tablero?" | NARRACIÓN: Cada año, trabajadores resultan lesionados por algo invisible: la energía eléctrica. No se ve, no se escucha y no perdona los descuidos. | DURACIÓN: 0:20
+
+ESCENA 2 | VISUAL: Logotipo PROCHECK; title card "NOM-001-STPS — Seguridad en las Instalaciones Eléctricas". B-roll de una planta industrial con canalizaciones y tableros. | NARRACIÓN: Bienvenido al curso de Seguridad en las Instalaciones Eléctricas, conforme a la Norma Oficial Mexicana NOM-001-STPS. | DURACIÓN: 0:15
+
+ESCENA 3 | VISUAL: Gráfico en pantalla con los artículos citados: "LFT Art. 132 fr. XVII y Art. 512" y "Reglamento Federal de Seguridad y Salud en el Trabajo". Imagen de un documento oficial. | NARRACIÓN: La ley es clara. La Ley Federal del Trabajo, en su artículo 132 fracción diecisiete y en el 512, y el Reglamento Federal de Seguridad y Salud en el Trabajo, obligan al patrón a garantizar instalaciones y procedimientos seguros. | DURACIÓN: 0:25
+
+ESCENA 4 | VISUAL: Animación 3D simple del cuerpo humano con una línea roja marcando el paso de corriente de mano a mano pasando por el corazón. Íconos de los tres riesgos apareciendo uno a uno. | NARRACIÓN: El trabajo eléctrico presenta tres riesgos mayores: el choque eléctrico, que puede detener el corazón; el arco eléctrico, que libera calor extremo y proyecta metal fundido; y las quemaduras, internas y externas. | DURACIÓN: 0:30
+
+ESCENA 5 | VISUAL: Dramatización: un trabajador intenta reparar un motor sin desenergizarlo; destello simulado de arco (seguro, en posproducción). Pantalla congela y aparece "¿Qué faltó?". | NARRACIÓN: Imagina que alguien abre un gabinete creyendo que está apagado. Un compañero, sin saberlo, reconecta el interruptor. El resultado puede ser fatal. Todo esto se evita con un solo procedimiento. | DURACIÓN: 0:25
+
+ESCENA 6 | VISUAL: Plano detalle de un tablero eléctrico con candado de bloqueo LOTO rojo y tarjeta de advertencia colgando. Zoom a la tarjeta con nombre y fecha. | NARRACIÓN: Ese procedimiento es el bloqueo y etiquetado, o LOTO. Un candado físico impide reenergizar el equipo, y una tarjeta identifica quién trabaja y por qué. Solo esa persona retira su candado. | DURACIÓN: 0:25
+
+ESCENA 7 | VISUAL: Infografía animada numerada 1 a 5, cada regla con su ícono: interruptor, candado, multímetro/detector de tensión, símbolo de tierra, señal de advertencia. | NARRACIÓN: Aplicamos las cinco reglas de oro. Uno: desconectar. Dos: bloquear y etiquetar. Tres: verificar ausencia de tensión con un instrumento probado. Cuatro: poner a tierra y en cortocircuito. Cinco: señalizar y delimitar la zona. | DURACIÓN: 0:35
+
+ESCENA 8 | VISUAL: Técnico usando un detector de tensión sobre un bus de barras; luego conectando una puesta a tierra temporal. Letrero "Verificar siempre, nunca asumir". | NARRACIÓN: Nunca se asume que un circuito está muerto. Se comprueba. Y aun sin tensión, se aterriza el equipo para proteger contra reenergización inesperada o cargas residuales. | DURACIÓN: 0:25
+
+ESCENA 9 | VISUAL: Overlay gráfico mostrando una zona de aproximación con distancias de seguridad marcadas respecto a partes vivas; trabajador respetando el límite con una barrera. | NARRACIÓN: Respeta las distancias de seguridad. Cuerpo, herramientas y escaleras deben mantenerse lejos de las partes energizadas para evitar el contacto y el arco eléctrico. | DURACIÓN: 0:20
+
+ESCENA 10 | VISUAL: Primeros planos del EPP dieléctrico: guantes dieléctricos (con prueba de inflado), botas con suela aislante, casco con etiqueta "Clase E". | NARRACIÓN: El equipo de protección personal dieléctrico es tu última línea de defensa: guantes dieléctricos certificados, botas aislantes y casco clase E. Inspecciónalo antes de cada uso; un guante dañado no protege. | DURACIÓN: 0:30
+
+ESCENA 11 | VISUAL: Montaje de trabajo bien hecho: candado colocado, verificación, señalización. Trabajadores chocando puños. Transición al logo PROCHECK. | NARRACIÓN: Identificar el riesgo, desenergizar, bloquear, verificar, aterrizar y señalizar. Ese método, repetido con disciplina, es lo que te lleva seguro a casa. | DURACIÓN: 0:20
+
+ESCENA 12 | VISUAL: Pantalla de la plataforma PROCHECK con el examen; luego mockup de la constancia DC-3 con nombre del participante. Cierre con datos de contacto. | NARRACIÓN: Al concluir presentarás una evaluación. Al aprobarla, PROCHECK emite tu constancia DC-3, válida ante la STPS. Capacítate, certifícate y trabaja seguro. | DURACIÓN: 0:20
+
+TIEMPO TOTAL APROXIMADO (B): 4:50
+
+===============================================================================
+CURSO 2 — NOM-002-STPS: PREVENCIÓN Y COMBATE DE INCENDIOS
+Video demo actual: 110 segundos (1:50)
+===============================================================================
+
+-------------------------------------------------------------------------------
+(A) NARRACIÓN PARA EL VIDEO ACTUAL (demo) — objetivo ~275 palabras / 1:50
+-------------------------------------------------------------------------------
+
+[0:00–0:15]
+Bienvenida al curso de Prevención y Combate de Incendios, basado en la Norma
+Oficial Mexicana NOM-cero-cero-dos de la Secretaría del Trabajo. Aprenderás cómo
+nace el fuego, cómo clasificarlo y cómo combatirlo de forma segura.
+
+[0:15–0:30]
+Todo fuego necesita tres elementos: combustible, oxígeno y calor. Juntos forman
+el triángulo del fuego. Si eliminamos cualquiera de los tres, el fuego se apaga.
+En eso se basa todo el combate de incendios.
+
+[0:30–0:45]
+No todos los fuegos son iguales. La clase A es de sólidos como madera y papel. La
+clase B, de líquidos inflamables. La clase C involucra equipo eléctrico
+energizado. La clase D, metales combustibles. Y la clase K, aceites y grasas de
+cocina.
+
+[0:45–1:00]
+A cada clase corresponde un extintor. El agua sirve para fuegos clase A. El polvo
+químico seco, o PQS, es versátil para A, B y C. El dióxido de carbono, o CO dos,
+es ideal para fuegos eléctricos porque no deja residuos.
+
+[1:00–1:15]
+Para usar un extintor aplica el método PASS, en español JALE. Jala el seguro.
+Apunta a la base del fuego, no a las llamas. Aprieta la palanca. Y mueve la
+descarga de lado a lado hasta cubrir el fuego.
+
+[1:15–1:30]
+La prevención es tan importante como el combate. Mantén despejadas las rutas de
+evacuación y las salidas de emergencia. Conoce la ubicación de extintores,
+alarmas y puntos de reunión. Una ruta bloqueada puede costar vidas.
+
+[1:30–1:45]
+Tu centro de trabajo debe contar con brigadas y con un plan de atención a
+emergencias. Los simulacros periódicos entrenan la respuesta: evacuar ordenado,
+rápido y sin pánico. Practicar hoy evita tragedias mañana.
+
+[1:45–1:50]
+Al aprobar la evaluación, PROCHECK emitirá tu constancia DC-tres. Gracias por
+cuidar tu seguridad y la de todos.
+
+-------------------------------------------------------------------------------
+(B) GUION DE PRODUCCIÓN (video real) — NOM-002-STPS — objetivo ~4:00–5:00
+-------------------------------------------------------------------------------
+
+ESCENA 1 | VISUAL: Timelapse de un pequeño conato de fuego en un bote de basura que crece en segundos; sonido de crepitar. Texto: "Un incendio dobla su tamaño cada 30 segundos". | NARRACIÓN: Un incendio no pide permiso ni espera. En segundos pasa de una chispa a una emergencia. La diferencia entre el control y la tragedia es saber reaccionar. | DURACIÓN: 0:20
+
+ESCENA 2 | VISUAL: Title card "NOM-002-STPS — Prevención y Combate de Incendios". B-roll de extintores montados en pared y señalización de emergencia. | NARRACIÓN: Bienvenido al curso de Prevención y Combate de Incendios, conforme a la NOM-002-STPS, que establece los requisitos para proteger a los trabajadores. | DURACIÓN: 0:15
+
+ESCENA 3 | VISUAL: Animación del triángulo del fuego: tres lados etiquetados combustible, oxígeno, calor; al retirar un lado, la llama se extingue. | NARRACIÓN: Todo fuego necesita tres elementos: combustible, oxígeno y calor. Es el triángulo del fuego. Elimina uno solo de ellos y el fuego se apaga. | DURACIÓN: 0:25
+
+ESCENA 4 | VISUAL: Galería de tarjetas con las clases de fuego A, B, C, D, K, cada una con una imagen real: madera, gasolina, tablero eléctrico, virutas de magnesio, sartén en llamas. | NARRACIÓN: Clasificamos el fuego según lo que arde. Clase A, sólidos. Clase B, líquidos inflamables. Clase C, equipo eléctrico energizado. Clase D, metales combustibles. Y clase K, aceites y grasas de cocina. | DURACIÓN: 0:30
+
+ESCENA 5 | VISUAL: Tres extintores lado a lado con etiquetas: agua (A), PQS (ABC), CO2 (eléctrico). Overlay que empareja cada agente con su clase de fuego. | NARRACIÓN: A cada clase, su agente. Agua para clase A. Polvo químico seco para A, B y C. Y dióxido de carbono para fuegos eléctricos, porque sofoca sin dejar residuo. Usar el extintor equivocado puede empeorar el fuego. | DURACIÓN: 0:30
+
+ESCENA 6 | VISUAL: Dramatización: un trabajador ejecuta el método paso a paso en un extintor real; subtítulos JALE: Jala, Apunta, Aprieta, Lado a lado. Apunta a la BASE del fuego (flecha). | NARRACIÓN: Para usarlo, recuerda JALE. Jala el seguro. Apunta a la base del fuego. Aprieta la palanca. Mueve la descarga de lado a lado. Siempre a la base, nunca a las llamas. | DURACIÓN: 0:30
+
+ESCENA 7 | VISUAL: Ejemplo real: pasillo con una ruta de evacuación obstruida por cajas vs. el mismo pasillo despejado y señalizado con flechas fotoluminiscentes. | NARRACIÓN: La prevención empieza antes del fuego. Rutas de evacuación despejadas, salidas señalizadas y extintores accesibles. Una caja mal puesta puede bloquear la única salida. | DURACIÓN: 0:25
+
+ESCENA 8 | VISUAL: Brigadistas con brazaletes y casco dirigiendo una evacuación; punto de reunión marcado en el exterior; conteo de personal con lista. | NARRACIÓN: Cada centro de trabajo organiza brigadas de emergencia y un plan de atención. Ellos guían la evacuación hacia el punto de reunión y verifican que nadie quede atrás. | DURACIÓN: 0:25
+
+ESCENA 9 | VISUAL: Montaje de un simulacro: alarma sonando, personal saliendo ordenado, cronómetro en pantalla. Texto: "Lo que se practica, se hace bien". | NARRACIÓN: Los simulacros periódicos convierten el plan en reflejo. Evacuar ordenado, rápido y sin pánico no se improvisa: se entrena. | DURACIÓN: 0:20
+
+ESCENA 10 | VISUAL: Plataforma PROCHECK con el examen; mockup de la constancia DC-3; cierre con logo y contacto. | NARRACIÓN: Al aprobar tu evaluación, PROCHECK emite tu constancia DC-3, válida ante la STPS. Prevén, reacciona y protege a tu equipo. | DURACIÓN: 0:20
+
+TIEMPO TOTAL APROXIMADO (B): 4:00
+
+===============================================================================
+CURSO 3 — NOM-009-STPS: CONDICIONES DE SEGURIDAD PARA TRABAJOS EN ALTURA
+Video demo actual: 150 segundos (2:30)
+===============================================================================
+
+-------------------------------------------------------------------------------
+(A) NARRACIÓN PARA EL VIDEO ACTUAL (demo) — objetivo ~375 palabras / 2:30
+-------------------------------------------------------------------------------
+
+[0:00–0:15]
+Bienvenida al curso de Trabajos en Altura, basado en la Norma Oficial Mexicana
+NOM-cero-cero-nueve de la Secretaría del Trabajo. Aprenderás a prevenir una de
+las principales causas de accidentes mortales: las caídas de altura.
+
+[0:15–0:30]
+Se considera trabajo en altura toda labor realizada a un metro con ochenta
+centímetros o más sobre el nivel de referencia. A partir de esa altura, una caída
+puede causar lesiones graves o la muerte, por lo que se exige protección.
+
+[0:30–0:45]
+La protección contra caídas se logra con sistemas diseñados para detener o
+prevenir la caída. El componente central es el arnés de cuerpo completo, que
+distribuye la fuerza en el torso y los muslos, no un simple cinturón.
+
+[0:45–1:00]
+El arnés se conecta a una línea de vida mediante un elemento de amarre. La línea
+de vida y el conector absorben la energía de una caída. Todo el sistema depende
+de un punto de anclaje seguro y resistente.
+
+[1:00–1:15]
+El punto de anclaje debe soportar una resistencia mínima suficiente para una
+caída; nunca se ancla a tuberías, ductos o estructuras débiles. Un anclaje mal
+elegido convierte el equipo de protección en una falsa seguridad.
+
+[1:15–1:30]
+Dos conceptos clave son el factor de caída y la distancia de caída libre. Mientras
+más alto esté el anclaje respecto al trabajador, menor es la caída y la fuerza del
+impacto. Debemos asegurar que haya suficiente distancia libre debajo para que el
+sistema detenga la caída antes de tocar un nivel inferior.
+
+[1:30–1:45]
+Antes de cada uso, inspecciona el equipo. Revisa costuras, hebillas,
+mosquetones y absorbedor de energía. Cualquier corte, desgaste o deformación
+obliga a retirar el equipo de servicio. El equipo dañado no se repara: se
+reemplaza.
+
+[1:45–2:00]
+Los andamios y las escaleras también requieren seguridad. Los andamios deben
+estar nivelados, arriostrados y con plataformas completas y barandales. Las
+escaleras se aseguran, se apoyan en ángulo correcto y nunca se usan como
+plataforma de trabajo improvisada.
+
+[2:00–2:15]
+Nunca trabajes en altura sin protección, aunque la tarea parezca rápida. La
+mayoría de las caídas mortales ocurren en trabajos breves donde alguien decidió
+no amarrarse. Cien por ciento del tiempo, cien por ciento conectado.
+
+[2:15–2:30]
+Al terminar presentarás una evaluación y, al aprobarla, PROCHECK emitirá tu
+constancia DC-tres. Trabaja siempre conectado. Gracias por tu compromiso con la
+seguridad.
+
+-------------------------------------------------------------------------------
+(B) GUION DE PRODUCCIÓN (video real) — NOM-009-STPS — objetivo ~4:30–5:30
+-------------------------------------------------------------------------------
+
+ESCENA 1 | VISUAL: Plano contrapicado de un trabajador en una estructura elevada; la cámara mira hacia abajo revelando la altura. Texto: "Las caídas son una de las primeras causas de muerte laboral". | NARRACIÓN: Desde arriba, el suelo parece lejano. Y lo es. Una caída de altura rara vez da segundas oportunidades. Por eso se trabaja con un sistema, no con suerte. | DURACIÓN: 0:20
+
+ESCENA 2 | VISUAL: Title card "NOM-009-STPS — Trabajos en Altura". B-roll de montadores, torres y plataformas elevadas. | NARRACIÓN: Bienvenido al curso de Trabajos en Altura, conforme a la NOM-009-STPS, que regula las condiciones de seguridad para labores realizadas en altura. | DURACIÓN: 0:15
+
+ESCENA 3 | VISUAL: Gráfico con una regla vertical marcando "1.8 m" sobre el nivel de referencia, con un trabajador a esa altura resaltado. | NARRACIÓN: La norma considera trabajo en altura toda labor a 1.8 metros o más sobre el nivel de referencia. A partir de ahí, la protección contra caídas es obligatoria. | DURACIÓN: 0:25
+
+ESCENA 4 | VISUAL: Comparación lado a lado: un cinturón de cadera (marcado con X roja) vs. un arnés de cuerpo completo bien colocado (palomita verde). Zoom a los puntos de ajuste. | NARRACIÓN: El corazón del sistema es el arnés de cuerpo completo. A diferencia de un cinturón, distribuye la fuerza de la caída en torso y muslos, evitando lesiones internas. | DURACIÓN: 0:25
+
+ESCENA 5 | VISUAL: Animación del sistema completo: arnés, elemento de amarre con absorbedor de energía, conector, línea de vida y punto de anclaje, cada parte etiquetada. | NARRACIÓN: El arnés se conecta mediante un amarre con absorbedor de energía a una línea de vida, y esta a un punto de anclaje. Son eslabones de una sola cadena: si uno falla, falla todo. | DURACIÓN: 0:30
+
+ESCENA 6 | VISUAL: Primer plano de un anclaje estructural certificado vs. alguien amarrándose a una tubería delgada (marcada con X). Overlay: "Anclaje: resistencia mínima requerida". | NARRACIÓN: El punto de anclaje debe soportar la resistencia mínima que exige la norma. Nunca se ancla a tuberías, ductos o barandales débiles. Un mal anclaje es una trampa, no una protección. | DURACIÓN: 0:30
+
+ESCENA 7 | VISUAL: Animación comparando factor de caída: anclaje por encima de la cabeza (caída corta) vs. anclaje a los pies (caída larga). Debajo, flecha de "distancia de caída libre" hasta el nivel inferior. | NARRACIÓN: Dos conceptos salvan vidas: el factor de caída y la distancia libre. Ancla siempre lo más alto posible para acortar la caída, y verifica que haya espacio suficiente debajo para que el sistema te detenga antes de tocar otro nivel. | DURACIÓN: 0:35
+
+ESCENA 8 | VISUAL: Dramatización de inspección pre-uso: manos revisando costuras, hebillas, mosquetón y absorbedor; se encuentra un corte y se etiqueta el equipo "FUERA DE SERVICIO". | NARRACIÓN: Antes de cada uso, inspecciona: costuras, hebillas, mosquetones y absorbedor. Un corte, un desgaste o una deformación, y el equipo sale de servicio. No se repara: se reemplaza. | DURACIÓN: 0:30
+
+ESCENA 9 | VISUAL: B-roll de un andamio correctamente armado (nivelado, arriostrado, con barandal y rodapié) y una escalera apoyada en el ángulo correcto y amarrada. | NARRACIÓN: Andamios y escaleras también son trabajo en altura. Andamios nivelados, arriostrados, con plataforma completa y barandal. Escaleras aseguradas, en el ángulo correcto, nunca como plataforma improvisada. | DURACIÓN: 0:30
+
+ESCENA 10 | VISUAL: Dramatización corta: un trabajador va a hacer "solo un ajuste rápido" sin amarrarse; freeze y texto "El 100% del tiempo". | NARRACIÓN: La mayoría de las caídas mortales ocurren en tareas breves donde alguien no se amarró. La regla no tiene excepciones: cien por ciento del tiempo, cien por ciento conectado. | DURACIÓN: 0:25
+
+ESCENA 11 | VISUAL: Plataforma PROCHECK con el examen; mockup de constancia DC-3; cierre con logo y contacto. | NARRACIÓN: Al aprobar tu evaluación, PROCHECK emite tu constancia DC-3, válida ante la STPS. Trabaja siempre conectado y regresa seguro a casa. | DURACIÓN: 0:20
+
+TIEMPO TOTAL APROXIMADO (B): 4:45
+
+===============================================================================
+CURSO 4 — NOM-017-STPS: EQUIPO DE PROTECCIÓN PERSONAL
+Video demo actual: 95 segundos (1:35)
+===============================================================================
+
+-------------------------------------------------------------------------------
+(A) NARRACIÓN PARA EL VIDEO ACTUAL (demo) — objetivo ~235 palabras / 1:35
+-------------------------------------------------------------------------------
+
+[0:00–0:15]
+Bienvenida al curso de Equipo de Protección Personal, basado en la Norma Oficial
+Mexicana NOM-cero-diecisiete de la Secretaría del Trabajo. Aprenderás a elegir,
+usar y cuidar correctamente tu EPP.
+
+[0:15–0:30]
+El EPP no se elige al azar. Primero se hace un análisis de los riesgos de cada
+puesto para determinar qué protección se necesita. El equipo debe corresponder al
+peligro real al que te enfrentas.
+
+[0:30–0:45]
+Es clave entender la jerarquía de controles. Primero se intenta eliminar o
+sustituir el peligro, luego aplicar controles de ingeniería y administrativos. El
+equipo de protección personal es el último recurso, no el primero.
+
+[0:45–1:00]
+El EPP protege por regiones del cuerpo. Para la cabeza, casco. Para los ojos,
+lentes o goggles. Para los oídos, tapones u orejeras. Protección respiratoria
+para vías aéreas, guantes para las manos, calzado de seguridad para los pies y
+ropa adecuada para el cuerpo.
+
+[1:00–1:15]
+La ley es contundente: el patrón está obligado a proporcionar el equipo de
+protección personal de forma gratuita y a capacitar al trabajador en su uso
+correcto. Nunca se descuenta del salario.
+
+[1:15–1:30]
+El EPP solo protege si está en buen estado. Debe recibir mantenimiento, limpieza y
+reemplazo cuando se daña o cumple su vida útil. Un respirador con filtro vencido o
+un casco agrietado ya no te protegen.
+
+[1:30–1:35]
+Al aprobar la evaluación, PROCHECK emitirá tu constancia DC-tres. Protégete bien.
+Gracias.
+
+-------------------------------------------------------------------------------
+(B) GUION DE PRODUCCIÓN (video real) — NOM-017-STPS — objetivo ~4:00–5:00
+-------------------------------------------------------------------------------
+
+ESCENA 1 | VISUAL: Montaje rápido de manos trabajando sin protección: una mano cerca de una esmeriladora, ojos sin lentes ante chispas. Texto: "¿Qué te protege ahora mismo?". | NARRACIÓN: Cada tarea tiene un riesgo, y para cada riesgo existe una barrera. Pero esa barrera solo funciona si es la correcta y se usa bien. | DURACIÓN: 0:20
+
+ESCENA 2 | VISUAL: Title card "NOM-017-STPS — Equipo de Protección Personal". B-roll de un almacén de EPP ordenado. | NARRACIÓN: Bienvenido al curso de Equipo de Protección Personal, conforme a la NOM-017-STPS, que define cómo seleccionar, usar y mantener el EPP. | DURACIÓN: 0:15
+
+ESCENA 3 | VISUAL: Pantalla con un formato de "análisis de riesgos por puesto" llenándose; se marca un riesgo y aparece el EPP correspondiente. | NARRACIÓN: El EPP no se elige por costumbre. Parte de un análisis de los riesgos de cada puesto. Primero se identifica el peligro; después se selecciona la protección que realmente corresponde. | DURACIÓN: 0:25
+
+ESCENA 4 | VISUAL: Pirámide animada de la jerarquía de controles, de arriba a abajo: eliminación, sustitución, controles de ingeniería, administrativos y, en la base, EPP resaltado como "último recurso". | NARRACIÓN: Y aquí hay una idea esencial: el EPP es el último recurso. Primero se intenta eliminar o sustituir el peligro, luego controles de ingeniería y administrativos. Solo lo que no se puede controlar de otra forma se enfrenta con EPP. | DURACIÓN: 0:30
+
+ESCENA 5 | VISUAL: Silueta de un trabajador; íconos iluminándose por región: casco (cabeza), goggles (ojos), orejeras (oídos), respirador (vías), guantes (manos), botas (pies), overol (cuerpo). | NARRACIÓN: El EPP protege por regiones del cuerpo. Cabeza con casco. Ojos con lentes o goggles. Oídos con tapones u orejeras. Vías respiratorias con respirador. Manos con guantes, pies con calzado de seguridad y cuerpo con ropa adecuada. | DURACIÓN: 0:35
+
+ESCENA 6 | VISUAL: Ejemplo real 1: tarea de soldadura con careta, guantes y mandil correctos. Ejemplo 2: área ruidosa con señal de uso obligatorio de protección auditiva. | NARRACIÓN: A cada tarea, su equipo. Soldar exige careta y guantes resistentes al calor. Un área de alto ruido exige protección auditiva. El EPP genérico no existe: se ajusta al riesgo. | DURACIÓN: 0:25
+
+ESCENA 7 | VISUAL: Dramatización: un supervisor entrega EPP nuevo a un trabajador y firma un formato de dotación; overlay "Gratuito — Art. obligación del patrón". | NARRACIÓN: La ley es clara: el patrón debe proporcionar el EPP de forma gratuita y capacitar en su uso. Nunca se cobra ni se descuenta del salario del trabajador. | DURACIÓN: 0:25
+
+ESCENA 8 | VISUAL: Primeros planos de EPP en mal estado: casco agrietado, respirador con filtro vencido, guante roto; cada uno cae a un contenedor de "reemplazo". | NARRACIÓN: El EPP solo protege en buen estado. Requiere limpieza, mantenimiento y reemplazo al dañarse o al cumplir su vida útil. Un casco agrietado o un filtro vencido dan una protección falsa. | DURACIÓN: 0:30
+
+ESCENA 9 | VISUAL: Trabajador equipándose correctamente de pies a cabeza, verificando cada pieza frente a un espejo; transición al logo PROCHECK. | NARRACIÓN: Analiza el riesgo, controla en el orden correcto, usa el EPP adecuado y mantenlo en buen estado. Esa es la diferencia entre llevarlo puesto y estar protegido. | DURACIÓN: 0:20
+
+ESCENA 10 | VISUAL: Plataforma PROCHECK con el examen; mockup de constancia DC-3; cierre con logo y contacto. | NARRACIÓN: Al aprobar tu evaluación, PROCHECK emite tu constancia DC-3, válida ante la STPS. Protégete bien, cada día. | DURACIÓN: 0:20
+
+TIEMPO TOTAL APROXIMADO (B): 4:25
+
+===============================================================================
+CURSO 5 — NOM-033-STPS: TRABAJOS EN ESPACIOS CONFINADOS
+Video demo actual: 145 segundos (2:25)
+===============================================================================
+
+-------------------------------------------------------------------------------
+(A) NARRACIÓN PARA EL VIDEO ACTUAL (demo) — objetivo ~360 palabras / 2:25
+-------------------------------------------------------------------------------
+
+[0:00–0:15]
+Bienvenida al curso de Trabajos en Espacios Confinados, basado en la Norma Oficial
+Mexicana NOM-cero-treinta y tres de la Secretaría del Trabajo. Aprenderás a
+reconocer uno de los entornos más peligrosos del trabajo industrial.
+
+[0:15–0:30]
+Un espacio confinado es un lugar con entradas y salidas limitadas, no diseñado
+para ocupación continua, y donde pueden acumularse atmósferas peligrosas. Son
+tanques, cisternas, silos, registros, ductos y recipientes.
+
+[0:30–0:45]
+El mayor peligro es la atmósfera. Puede haber deficiencia de oxígeno, cuando el
+nivel baja de diecinueve punto cinco por ciento, o exceso que aumenta el riesgo de
+incendio. También gases tóxicos e inflamables, invisibles y muchas veces
+inodoros.
+
+[0:45–1:00]
+Por eso la regla de oro es medir antes de entrar. Se monitorea la atmósfera con un
+detector calibrado para verificar oxígeno, gases inflamables y tóxicos. Nunca se
+entra confiando en el olfato o en la vista: los gases peligrosos no siempre se
+perciben.
+
+[1:00–1:15]
+El acceso requiere un permiso de entrada por escrito. Este documento autoriza el
+ingreso solo cuando se cumplen todas las condiciones de seguridad: atmósfera
+verificada, equipo listo y personal asignado. Sin permiso válido, no se entra.
+
+[1:15–1:30]
+Siempre debe haber un vigía externo. Esta persona permanece fuera del espacio,
+mantiene comunicación constante con quien entra y controla el acceso. El vigía
+nunca abandona su puesto mientras hay alguien adentro.
+
+[1:30–1:45]
+La ventilación es fundamental. Se ventila el espacio para renovar el aire,
+eliminar gases y mantener una atmósfera segura durante todo el trabajo. La
+medición se mantiene de forma continua, no solo al inicio.
+
+[1:45–2:00]
+El rescate exige preparación. Debe haber equipo y procedimientos de rescate
+listos antes de entrar. Y aquí una advertencia que salva vidas: nunca entres a
+rescatar a un compañero sin equipo. La mayoría de las muertes en espacios
+confinados son de rescatistas improvisados.
+
+[2:00–2:15]
+Medir, ventilar, autorizar con permiso, vigilar desde afuera y tener rescate
+listo. Ese es el método. Cada paso existe porque alguien perdió la vida cuando se
+omitió.
+
+[2:15–2:25]
+Al aprobar la evaluación, PROCHECK emitirá tu constancia DC-tres. Respeta el
+procedimiento, siempre. Gracias por tu compromiso con la seguridad.
+
+-------------------------------------------------------------------------------
+(B) GUION DE PRODUCCIÓN (video real) — NOM-033-STPS — objetivo ~4:30–5:30
+-------------------------------------------------------------------------------
+
+ESCENA 1 | VISUAL: Plano exterior de un tanque metálico con una escotilla abierta y oscura. Cámara se acerca a la boca de entrada. Texto: "Lo que no se ve puede matar en segundos". | NARRACIÓN: Parece un espacio vacío. Pero dentro puede faltar el oxígeno o sobrar un gas que no se ve ni se huele. En un espacio confinado, el aire mismo es el riesgo. | DURACIÓN: 0:20
+
+ESCENA 2 | VISUAL: Title card "NOM-033-STPS — Trabajos en Espacios Confinados". B-roll de tanques, silos, registros y cisternas. | NARRACIÓN: Bienvenido al curso de Trabajos en Espacios Confinados, conforme a la NOM-033-STPS, una de las normas más críticas en materia de seguridad. | DURACIÓN: 0:15
+
+ESCENA 3 | VISUAL: Montaje con ejemplos etiquetados: tanque, silo, cisterna, registro subterráneo, ducto. Overlay con los tres criterios: "entrada/salida limitada", "no para ocupación continua", "posible atmósfera peligrosa". | NARRACIÓN: Un espacio confinado tiene accesos limitados, no está diseñado para ocupación continua y puede acumular atmósferas peligrosas. Tanques, silos, cisternas, registros y ductos lo son. | DURACIÓN: 0:25
+
+ESCENA 4 | VISUAL: Infografía de una barra de oxígeno con marca en 20.9% (normal) y una línea roja en 19.5%; abajo, íconos de gases tóxicos e inflamables con calaveras y símbolo de flama. | NARRACIÓN: El mayor peligro es la atmósfera. Deficiencia de oxígeno por debajo de 19.5 por ciento, acumulación de gases tóxicos, o gases inflamables que pueden explotar. Casi siempre, invisibles e inodoros. | DURACIÓN: 0:30
+
+ESCENA 5 | VISUAL: Primer plano de un detector multigás calibrado bajando con una cuerda al interior del espacio antes de que nadie entre; pantalla del equipo mostrando lecturas O2, LEL, H2S, CO. | NARRACIÓN: Por eso, la regla es absoluta: medir antes de entrar. Con un detector calibrado se verifica oxígeno, gases inflamables y tóxicos. Nunca se confía en los sentidos; los gases peligrosos engañan. | DURACIÓN: 0:30
+
+ESCENA 6 | VISUAL: Dramatización: un supervisor llena y firma un "Permiso de Entrada a Espacio Confinado"; checklist con casillas de atmósfera, ventilación, equipo y personal. | NARRACIÓN: El acceso requiere un permiso de entrada por escrito. Autoriza el ingreso solo cuando todo está verificado: atmósfera segura, ventilación activa, equipo y personal listos. Sin permiso válido, nadie entra. | DURACIÓN: 0:25
+
+ESCENA 7 | VISUAL: Plano del vigía externo junto a la entrada con radio en mano y la lista de control; línea de comunicación visible hacia el trabajador adentro. | NARRACIÓN: Afuera siempre hay un vigía. Mantiene comunicación constante con quien entra, controla el acceso y jamás abandona su puesto mientras alguien permanece dentro. | DURACIÓN: 0:25
+
+ESCENA 8 | VISUAL: Equipo de ventilación forzada (ventilador/eyector con manguera) insuflando aire al espacio; animación de flechas mostrando la renovación del aire; detector midiendo en continuo. | NARRACIÓN: La ventilación renueva el aire y desplaza los gases. Y la medición no es un solo momento: se mantiene de forma continua durante todo el trabajo, porque la atmósfera puede cambiar. | DURACIÓN: 0:30
+
+ESCENA 9 | VISUAL: Ejemplo dramatizado (recreación de accidente típico): un trabajador se desvanece dentro; un compañero va a entrar sin equipo; freeze con señal de ALTO y texto "No seas la segunda víctima". | NARRACIÓN: Y la advertencia que más vidas salva: nunca entres a rescatar sin equipo. La mayoría de las muertes en espacios confinados son de quienes entraron a auxiliar sin protección. El rescate se planea antes, con equipo y personal capacitado. | DURACIÓN: 0:35
+
+ESCENA 10 | VISUAL: Recapitulación con cinco íconos en secuencia: medir, ventilar, permiso, vigía, rescate. Transición al logo PROCHECK. | NARRACIÓN: Medir, ventilar, autorizar, vigilar y tener rescate listo. Cinco pasos, ninguno opcional. Cada uno existe porque su omisión costó vidas. | DURACIÓN: 0:20
+
+ESCENA 11 | VISUAL: Plataforma PROCHECK con el examen; mockup de constancia DC-3; cierre con logo y contacto. | NARRACIÓN: Al aprobar tu evaluación, PROCHECK emite tu constancia DC-3, válida ante la STPS. Respeta el procedimiento, siempre. | DURACIÓN: 0:20
+
+TIEMPO TOTAL APROXIMADO (B): 4:55
+
+===============================================================================
+CURSO 6 — NOM-161-SEMARNAT: CLASIFICACIÓN Y ALMACENAMIENTO DE RESIDUOS
+DE MANEJO ESPECIAL
+Video demo actual: 125 segundos (2:05)
+===============================================================================
+
+NOTA: Esta es una norma AMBIENTAL de la SEMARNAT (no de la STPS). Se enmarca en
+materia de medio ambiente y gestión de residuos. La capacitación la certifica
+PROCHECK con su constancia correspondiente.
+
+-------------------------------------------------------------------------------
+(A) NARRACIÓN PARA EL VIDEO ACTUAL (demo) — objetivo ~310 palabras / 2:05
+-------------------------------------------------------------------------------
+
+[0:00–0:15]
+Bienvenida al curso de Clasificación y Almacenamiento de Residuos de Manejo
+Especial, basado en la Norma Oficial Mexicana NOM-ciento sesenta y uno de la
+SEMARNAT. Aprenderás a gestionar los residuos de forma responsable y conforme a
+la ley ambiental.
+
+[0:15–0:30]
+No todos los residuos son iguales. La ley mexicana los divide en tres grandes
+grupos: residuos sólidos urbanos, residuos de manejo especial y residuos
+peligrosos. Clasificarlos bien es el primer paso de una buena gestión.
+
+[0:30–0:45]
+Los residuos sólidos urbanos son los de casas y comercios pequeños, como la
+basura doméstica. Los residuos peligrosos tienen características que los hacen
+riesgosos, por ejemplo corrosivos o tóxicos, y tienen su propia regulación
+estricta.
+
+[0:45–1:00]
+Los residuos de manejo especial están en medio. Se generan en procesos
+productivos y servicios en grandes volúmenes, pero no son peligrosos. Esta norma,
+la NOM-ciento sesenta y uno, se enfoca precisamente en ellos.
+
+[1:00–1:15]
+El eje de la norma es el plan de manejo. Es un instrumento que describe cómo se
+clasifican, almacenan, transportan y disponen los residuos, para minimizar su
+impacto y fomentar la reutilización y el reciclaje.
+
+[1:15–1:30]
+El almacenamiento temporal debe hacerse correctamente. Las áreas deben estar
+señalizadas y delimitadas, con contenedores adecuados según el tipo de residuo, en
+pisos impermeables y protegidos de la lluvia y la contaminación.
+
+[1:30–1:45]
+El generador tiene responsabilidades claras. Debe clasificar sus residuos,
+mantener un almacenamiento ordenado, llevar registro y cumplir con su plan de
+manejo. La ley ambiental hace responsable a quien genera el residuo.
+
+[1:45–2:00]
+Además, el generador debe registrarse y presentar su plan de manejo ante la
+SEMARNAT cuando corresponde. El cumplimiento no solo evita sanciones: protege el
+suelo, el agua y la salud de la comunidad.
+
+[2:00–2:05]
+Al aprobar la evaluación, PROCHECK emitirá tu constancia. Gestiona con
+responsabilidad. Gracias.
+
+-------------------------------------------------------------------------------
+(B) GUION DE PRODUCCIÓN (video real) — NOM-161-SEMARNAT — objetivo ~4:00–5:00
+-------------------------------------------------------------------------------
+
+ESCENA 1 | VISUAL: Dron sobre un patio industrial con residuos mal apilados y sin señalización, luego corte a un patrón de almacenamiento ordenado y señalizado. Texto: "El residuo que generas sigue siendo tu responsabilidad". | NARRACIÓN: Todo proceso genera residuos. La diferencia entre un pasivo ambiental y una gestión responsable está en cómo los clasificas y los almacenas desde el primer día. | DURACIÓN: 0:20
+
+ESCENA 2 | VISUAL: Title card "NOM-161-SEMARNAT — Residuos de Manejo Especial". Nota en pantalla: "Norma ambiental — SEMARNAT". B-roll de contenedores etiquetados. | NARRACIÓN: Bienvenido al curso basado en la NOM-161-SEMARNAT. A diferencia de las normas de la STPS, esta es ambiental: regula cómo clasificar y almacenar los residuos de manejo especial. | DURACIÓN: 0:20
+
+ESCENA 3 | VISUAL: Diagrama de tres columnas con íconos: Residuos Sólidos Urbanos (bote doméstico), Manejo Especial (tarima industrial), Peligrosos (símbolo de riesgo). | NARRACIÓN: La legislación mexicana clasifica los residuos en tres grupos: sólidos urbanos, de manejo especial y peligrosos. Cada grupo tiene reglas distintas, y confundirlos tiene consecuencias legales y ambientales. | DURACIÓN: 0:30
+
+ESCENA 4 | VISUAL: Zoom a la columna central "Manejo Especial" con ejemplos reales: residuos de construcción, de servicios de salud no peligrosos, de comercios y grandes generadores, llantas, residuos tecnológicos. | NARRACIÓN: Los residuos de manejo especial se generan en gran volumen por procesos productivos y servicios, pero no son peligrosos. Residuos de construcción, tecnológicos o de grandes comercios son ejemplos. Esta norma se enfoca en ellos. | DURACIÓN: 0:30
+
+ESCENA 5 | VISUAL: Pantalla mostrando un documento "Plan de Manejo de Residuos" con secciones: clasificación, almacenamiento, transporte, disposición, valorización. | NARRACIÓN: El corazón de la gestión es el plan de manejo. Define cómo se clasifican, almacenan, transportan y disponen los residuos, priorizando la reutilización, el reciclaje y la reducción del impacto. | DURACIÓN: 0:30
+
+ESCENA 6 | VISUAL: Ejemplo real 1 (mal): tambores oxidados a la intemperie, sin etiqueta, sobre tierra, con lixiviados. Corte a ejemplo 2 (bien): contenedores identificados, techados, sobre piso impermeable con contención. | NARRACIÓN: El almacenamiento temporal lo decide todo. Mal hecho, contamina el suelo y el agua. Bien hecho: áreas señalizadas y delimitadas, contenedores adecuados por tipo de residuo, piso impermeable y protección contra la lluvia. | DURACIÓN: 0:35
+
+ESCENA 7 | VISUAL: Infografía de la señalización correcta de un área de residuos: letreros, código de colores por tipo de residuo, delimitación física y accesos restringidos. | NARRACIÓN: La señalización no es decorativa. Identifica cada residuo, previene mezclas peligrosas y guía al personal. Un área bien marcada es una área bajo control. | DURACIÓN: 0:25
+
+ESCENA 8 | VISUAL: Dramatización: responsable ambiental llenando una bitácora de registro de residuos (tipo, volumen, fecha, destino). Overlay "Responsabilidades del generador". | NARRACIÓN: La ley hace responsable a quien genera el residuo. El generador debe clasificar, almacenar ordenadamente, llevar registro y cumplir su plan de manejo a lo largo de todo el proceso. | DURACIÓN: 0:30
+
+ESCENA 9 | VISUAL: Pantalla de un trámite ante SEMARNAT (portal/registro y presentación del plan de manejo). Mapa de México con sello ambiental. | NARRACIÓN: Cuando corresponde, el generador se registra y presenta su plan de manejo ante la SEMARNAT. Cumplir evita sanciones, pero sobre todo protege el suelo, el agua y la salud de la comunidad. | DURACIÓN: 0:25
+
+ESCENA 10 | VISUAL: Antes y después del patio industrial: de caótico a ordenado y señalizado. Transición al logo PROCHECK. | NARRACIÓN: Clasificar, planear, almacenar bien, registrar y reportar. Esa cadena convierte un riesgo ambiental en una operación responsable y en regla. | DURACIÓN: 0:20
+
+ESCENA 11 | VISUAL: Plataforma PROCHECK con el examen; mockup de la constancia; cierre con logo y contacto. | NARRACIÓN: Al aprobar tu evaluación, PROCHECK emite tu constancia de capacitación. Gestiona tus residuos con responsabilidad ambiental y legal. | DURACIÓN: 0:20
+
+TIEMPO TOTAL APROXIMADO (B): 4:25
+
+===============================================================================
+FIN DEL DOCUMENTO
+===============================================================================
+Elaborado para PROCHECK — Capacitación en Seguridad y Salud en el Trabajo.
+Las narraciones (A) se ajustan a la duración de los videos demo actuales.
+Los guiones (B) son para producción de video real futura.
+===============================================================================
