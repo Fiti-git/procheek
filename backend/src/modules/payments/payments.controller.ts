@@ -36,6 +36,9 @@ export class PaymentsController {
       role: session.user.role as Role,
     };
     const result = await this.svc.checkout({ items: dto.items }, actor);
+    // Fire off the verification email (non-blocking: a mail failure must not
+    // fail a completed purchase). The account is already created + enrolled.
+    this.auth.sendVerificationEmail(session.user.id).catch(() => undefined);
     return { ...result, session };
   }
 

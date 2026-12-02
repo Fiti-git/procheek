@@ -8,6 +8,7 @@ import { AuthService } from './auth.service';
 import { JwtStrategy } from './jwt.strategy';
 import { UsersModule } from '../users/users.module';
 import { PasswordReset } from './password-reset.entity';
+import { EmailVerification } from './email-verification.entity';
 import { RefreshToken } from './refresh-token.entity';
 import { TokenBlocklist } from './token-blocklist.entity';
 import { User } from '../users/user.entity';
@@ -16,7 +17,7 @@ import { Company } from '../companies/company.entity';
 @Module({
   imports: [
     UsersModule,
-    TypeOrmModule.forFeature([PasswordReset, RefreshToken, TokenBlocklist, User, Company]),
+    TypeOrmModule.forFeature([PasswordReset, EmailVerification, RefreshToken, TokenBlocklist, User, Company]),
     PassportModule.register({ defaultStrategy: 'jwt' }),
     JwtModule.registerAsync({
       imports: [ConfigModule],

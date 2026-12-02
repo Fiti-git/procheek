@@ -80,6 +80,28 @@ export class MailService implements OnModuleInit {
     await this.send({ to, subject, html, text });
   }
 
+  async sendVerification(to: string, name: string, verifyUrl: string) {
+    const subject = 'Verifica tu cuenta — PROCHECK';
+    const text =
+      `Hola ${name},\n\n¡Bienvenido a PROCHECK! Confirma tu correo para activar tu cuenta.\n\n` +
+      `Abre este enlace (válido por 24 horas):\n\n${verifyUrl}\n\n` +
+      `Al verificar tu cuenta podrás descargar tus certificados DC-3.\n\n— PROCHECK`;
+    const html = `
+      <div style="font-family:system-ui,sans-serif;max-width:520px;margin:auto;color:#0f172a">
+        <h2 style="color:#1e3a8a">PROCHECK</h2>
+        <p>Hola ${name}, ¡bienvenido a PROCHECK!</p>
+        <p>Confirma tu correo para activar tu cuenta y poder descargar tus certificados DC-3.</p>
+        <p>
+          <a href="${verifyUrl}"
+             style="display:inline-block;padding:10px 16px;background:#1e3a8a;color:#fff;text-decoration:none;border-radius:6px">
+            Verificar mi cuenta
+          </a>
+        </p>
+        <p style="font-size:12px;color:#64748b">El enlace expira en 24 horas.</p>
+      </div>`;
+    await this.send({ to, subject, html, text });
+  }
+
   async sendInvite(args: {
     to: string;
     firstName: string;

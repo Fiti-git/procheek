@@ -120,6 +120,8 @@ function CertificatesPageInner() {
   const [sending, setSending] = React.useState(false);
   const [recerting, setRecerting] = React.useState(false);
 
+  const [resending, setResending] = React.useState(false);
+
   React.useEffect(() => {
     setMounted(true);
     const me = getCurrentUser();
@@ -127,6 +129,28 @@ function CertificatesPageInner() {
     // wrongly block an existing learner; only an explicit false gates download.
     setVerified(me?.isVerified !== false);
   }, []);
+
+  const resendVerification = async () => {
+    if (resending) return;
+    setResending(true);
+    try {
+      await apiPost("/auth/send-verification", {});
+      toast({
+        title: "Correo enviado",
+        description:
+          "Te enviamos un enlace de verificación. Revisa tu bandeja de entrada.",
+        variant: "success",
+      });
+    } catch (e) {
+      toast({
+        title: "No se pudo enviar",
+        description: (e as Error).message || "Intenta de nuevo en un momento.",
+        variant: "error",
+      });
+    } finally {
+      setResending(false);
+    }
+  };
 
   // Fetch the current user's certificates + hydrate course/holder labels.
   React.useEffect(() => {
@@ -277,6 +301,34 @@ function CertificatesPageInner() {
           Consulta y descarga tus DC-3.
         </p>
       </div>
+
+      {/* Verification gate notice — unverified accounts must verify to download. */}
+      {mounted && !verified && (
+        <div className="mb-6 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 flex flex-col sm:flex-row sm:items-center gap-3">
+          <div className="flex items-start gap-2 flex-1">
+            <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0 text-amber-700" />
+            <p className="text-sm text-amber-900">
+              Verifica tu cuenta para descargar tus certificados DC-3. Te
+              enviamos un enlace por correo al registrarte; si no lo encuentras,
+              reenvíalo.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={resendVerification}
+            disabled={resending}
+            className="shrink-0 inline-flex items-center justify-center gap-2 rounded-lg bg-amber-600 hover:bg-amber-700 disabled:opacity-60 text-white text-sm font-medium px-4 py-2 transition-colors"
+          >
+            {resending ? (
+              <>
+                <RefreshCw className="h-4 w-4 animate-spin" /> Enviando…
+              </>
+            ) : (
+              <>Reenviar correo de verificación</>
+            )}
+          </button>
+        </div>
+      )}
 
       {/* KPI */}
       <div className="grid sm:grid-cols-3 gap-4 mb-6">

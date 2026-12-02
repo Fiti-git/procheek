@@ -31,6 +31,11 @@ class RefreshDto {
   refreshToken!: string;
 }
 
+class VerifyEmailDto {
+  @IsString()
+  token!: string;
+}
+
 class LogoutDto {
   @IsOptional()
   @IsString()
@@ -120,5 +125,20 @@ export class AuthController {
   @Post('reset-password')
   resetPassword(@Body() dto: ResetPasswordDto) {
     return this.auth.resetPassword(dto.token, dto.newPassword);
+  }
+
+  // Send (or re-send) the account-verification email to the logged-in user.
+  @ApiBearerAuth()
+  @UseGuards(AuthGuard('jwt'))
+  @Post('send-verification')
+  sendVerification(@Req() req: any) {
+    return this.auth.sendVerificationEmail(req.user.userId);
+  }
+
+  // Consume a verification token from the emailed link. Public (the user may
+  // not be logged in on the device where they open the email).
+  @Post('verify-email')
+  verifyEmail(@Body() dto: VerifyEmailDto) {
+    return this.auth.verifyEmail(dto.token);
   }
 }

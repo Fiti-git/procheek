@@ -8,6 +8,7 @@ import * as bcrypt from 'bcrypt';
 import { Role } from '../../common/roles';
 import { UsersService } from '../users/users.service';
 import { PasswordReset } from './password-reset.entity';
+import { EmailVerification } from './email-verification.entity';
 import { RefreshToken } from './refresh-token.entity';
 import { TokenBlocklist } from './token-blocklist.entity';
 import { MailService } from '../mail/mail.service';
@@ -32,6 +33,7 @@ export class AuthService {
     private config: ConfigService,
     private mail: MailService,
     @InjectRepository(PasswordReset) private readonly resets: Repository<PasswordReset>,
+    @InjectRepository(EmailVerification) private readonly verifications: Repository<EmailVerification>,
     @InjectRepository(RefreshToken) private readonly refresh: Repository<RefreshToken>,
     @InjectRepository(TokenBlocklist) private readonly blocklist: Repository<TokenBlocklist>,
     @InjectRepository(User) private readonly userRepo: Repository<User>,
@@ -96,10 +98,15 @@ export class AuthService {
         locale: 'es',
         isActive: true,
         mustChangePassword: false,
+        isVerified: false,
       }),
     );
 
     await this.users.touchLastLogin(user.id);
+
+    // Send the account-verification email (non-blocking). Self-signup accounts
+    // start unverified; verifying unlocks DC-3 certificate download.
+    this.sendVerificationEmail(user.id).catch(() => undefined);
 
     const { token: accessToken } = this.signAccessToken({ id: user.id, email: user.email, role: user.role });
     const { token: refreshToken } = await this.issueRefreshToken(user.id, meta);
@@ -117,6 +124,7 @@ export class AuthService {
         role: user.role,
         locale: user.locale,
         mustChangePassword: user.mustChangePassword,
+        isVerified: user.isVerified,
       },
     };
   }
@@ -225,6 +233,48 @@ export class AuthService {
       .where('user_id = :uid AND used_at IS NULL', { uid: record.userId })
       .execute();
 
+    return { ok: true };
+  }
+
+  /**
+   * Issue a one-time email-verification link and email it to the user. Safe to
+   * call repeatedly (a new token supersedes older unused ones at verify time).
+   * No-op (silently returns ok) if the account is already verified.
+   */
+  async sendVerificationEmail(userId: string): Promise<{ ok: boolean; alreadyVerified?: boolean }> {
+    const user = await this.userRepo.findOne({ where: { id: userId } });
+    if (!user || !user.isActive) throw new BadRequestException('Cuenta no válida');
+    if (user.isVerified) return { ok: true, alreadyVerified: true };
+
+    const token = randomBytes(32).toString('base64url');
+    const tokenHash = this.hashToken(token);
+    const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000); // 24h
+    await this.verifications.save(this.verifications.create({ userId: user.id, tokenHash, expiresAt }));
+
+    const appUrl = this.config.get<string>('APP_URL', 'http://localhost:3000');
+    const verifyUrl = `${appUrl}/verify-email?token=${encodeURIComponent(token)}`;
+    const name = user.firstName || user.email;
+    await this.mail.sendVerification(user.email, name, verifyUrl);
+    return { ok: true };
+  }
+
+  /** Consume a verification token and mark the account verified. */
+  async verifyEmail(token: string): Promise<{ ok: boolean }> {
+    if (!token) throw new BadRequestException('Falta el token de verificación');
+    const tokenHash = this.hashToken(token);
+    const record = await this.verifications.findOne({ where: { tokenHash } });
+    if (!record || record.usedAt || record.expiresAt < new Date()) {
+      throw new BadRequestException('El enlace de verificación es inválido o expiró');
+    }
+    record.usedAt = new Date();
+    await this.verifications.save(record);
+    await this.userRepo.update({ id: record.userId }, { isVerified: true });
+    // Invalidate any other outstanding tokens for this user.
+    await this.verifications.createQueryBuilder()
+      .update()
+      .set({ usedAt: new Date() })
+      .where('user_id = :uid AND used_at IS NULL', { uid: record.userId })
+      .execute();
     return { ok: true };
   }
 
