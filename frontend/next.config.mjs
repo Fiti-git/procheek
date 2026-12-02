@@ -25,6 +25,9 @@ export default withNextIntl({
       // UAT demo gallery served from public/uat/. Without this, visitors
       // typing /uat (no trailing slash) hit the Next 404.
       { source: '/uat', destination: '/uat/index.html', permanent: false },
+      // User guide / manual served from public/guia/. Same directory-index
+      // quirk: /guia (no trailing slash) would otherwise 404.
+      { source: '/guia', destination: '/guia/index.html', permanent: false },
     ];
   },
 });
