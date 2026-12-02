@@ -213,6 +213,11 @@ export default function CoursePlayerPage({
   const total = modules.length;
   const progressPct = total ? Math.round((done.size / total) * 100) : 0;
   const currentModule = modules.find((m) => m.position === current) || modules[0];
+  // The first module that actually has a video — the decorative poster/play
+  // button jumps here so clicking it opens the real narrated video.
+  const videoModule = modules.find(
+    (m) => m.contentType === "video" && m.contentUrl,
+  );
   const examPosition = modules.length > 0 ? modules[modules.length - 1].position : 5;
   const examDone = done.has(examPosition);
   const preExamPositions = modules.filter((m) => m.position < examPosition).map((m) => m.position);
@@ -363,7 +368,19 @@ export default function CoursePlayerPage({
                   className="absolute inset-0 w-full h-full object-contain bg-ink-900"
                 />
               ) : (
-                <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (videoModule) setCurrent(videoModule.position);
+                  }}
+                  disabled={!videoModule}
+                  aria-label={
+                    videoModule
+                      ? "Reproducir video del curso"
+                      : "Vista previa del curso"
+                  }
+                  className="absolute inset-0 w-full h-full group focus:outline-none focus-visible:ring-4 focus-visible:ring-coral-500/40"
+                >
                   <CourseImage
                     src={(course as { imageUrl?: string | null }).imageUrl || src}
                     code={course.code || ""}
@@ -374,12 +391,17 @@ export default function CoursePlayerPage({
                     quality={90}
                     priority
                   />
-                  <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-                    <div className="h-16 w-16 rounded-full bg-white/90 border border-white shadow-cardHover flex items-center justify-center">
+                  <div className="absolute inset-0 flex items-center justify-center">
+                    <div className="h-16 w-16 rounded-full bg-white/90 border border-white shadow-cardHover flex items-center justify-center transition-transform group-hover:scale-110">
                       <Play className="h-6 w-6 text-coral-600 fill-coral-600 ml-1" />
                     </div>
                   </div>
-                </>
+                  {videoModule && (
+                    <span className="absolute top-3 right-3 text-[11px] font-medium text-white bg-black/50 px-2 py-1 rounded">
+                      Ver video
+                    </span>
+                  )}
+                </button>
               )}
               <div className="absolute bottom-3 left-3 font-mono text-xs text-white/90 bg-black/40 px-2 py-1 rounded pointer-events-none">
                 Módulo {current} · {fmtDuration(currentModule?.durationMin ?? null)}
