@@ -141,9 +141,9 @@ export function DashboardTopbar() {
         .slice(0, 2)
         .join("")
         .toUpperCase()
-    : "MP";
-  const displayName = user?.name || "María Pérez";
-  const roleLabel = user ? ROLE_LABEL[user.role] || "Empleado" : "Constructora Demo";
+    : (user?.email?.[0] || "·").toUpperCase();
+  const displayName = user?.name || user?.email || "Mi cuenta";
+  const roleLabel = user ? ROLE_LABEL[user.role] || "Empleado" : "";
 
   const shown = items.slice(0, 8);
 
