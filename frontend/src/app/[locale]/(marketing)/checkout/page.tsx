@@ -32,21 +32,28 @@ export default function CheckoutPage() {
   const { items, hydrated, totals, clear } = useCart();
   const { subtotal, iva, total } = totals;
   const [user, setUser] = useState<CurrentUser | null>(null);
+  const [checkedAuth, setCheckedAuth] = useState(false);
   const [rfc, setRfc] = useState("");
   const [method, setMethod] = useState<string>("visa");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Guest checkout fields (shown only when nobody is logged in). We create a
+  // student account at purchase time instead of forcing login first.
+  const [guestFirstName, setGuestFirstName] = useState("");
+  const [guestLastName, setGuestLastName] = useState("");
+  const [guestEmail, setGuestEmail] = useState("");
+  const [guestPassword, setGuestPassword] = useState("");
+
+  const isGuest = !user;
+
   useEffect(() => {
-    const u = getCurrentUser();
-    if (!u) {
-      router.replace("/login?returnTo=/checkout");
-      return;
-    }
-    setUser(u);
+    // Don't force login — guests can buy and we create their account on confirm.
+    setUser(getCurrentUser());
+    setCheckedAuth(true);
     const savedRfc = window.localStorage.getItem(RFC_KEY);
     if (savedRfc) setRfc(savedRfc);
-  }, [router]);
+  }, []);
 
   useEffect(() => {
     if (hydrated && items.length === 0) {
@@ -54,9 +61,28 @@ export default function CheckoutPage() {
     }
   }, [hydrated, items.length, router]);
 
+  const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
   const onConfirm = async () => {
     if (submitting) return;
     setError(null);
+
+    // Validate guest fields up-front so we don't create a half order.
+    if (isGuest) {
+      if (!guestFirstName.trim() || !guestLastName.trim()) {
+        setError("Ingresa tu nombre y apellido.");
+        return;
+      }
+      if (!EMAIL_RE.test(guestEmail.trim())) {
+        setError("Ingresa un correo válido.");
+        return;
+      }
+      if (guestPassword.length < 8) {
+        setError("La contraseña debe tener al menos 8 caracteres.");
+        return;
+      }
+    }
+
     setSubmitting(true);
     try {
       window.localStorage.setItem(RFC_KEY, rfc.trim());
@@ -78,13 +104,44 @@ export default function CheckoutPage() {
         return { courseId: resolved, qty: i.qty };
       });
 
-      const result = await apiPost<{
+      type CheckoutResult = {
         payment?: { id: string };
         invoice?: { id: string; number: string };
         enrollmentIds?: string[];
-      }>("/payments/checkout", {
-        items: payload,
-      });
+        session?: {
+          accessToken: string;
+          refreshToken?: string;
+          user: CurrentUser & { firstName?: string; lastName?: string };
+        };
+      };
+
+      let result: CheckoutResult;
+      if (isGuest) {
+        result = await apiPost<CheckoutResult>("/payments/guest-checkout", {
+          email: guestEmail.trim().toLowerCase(),
+          firstName: guestFirstName.trim(),
+          lastName: guestLastName.trim(),
+          password: guestPassword,
+          items: payload,
+        });
+        // Log the new buyer straight in with the returned session.
+        const s = result.session;
+        if (s?.accessToken) {
+          const u: CurrentUser = {
+            ...s.user,
+            name:
+              s.user.name ||
+              [s.user.firstName, s.user.lastName].filter(Boolean).join(" ") ||
+              s.user.email,
+          };
+          window.localStorage.setItem("procheck_token", s.accessToken);
+          window.localStorage.setItem("procheck_user", JSON.stringify(u));
+        }
+      } else {
+        result = await apiPost<CheckoutResult>("/payments/checkout", {
+          items: payload,
+        });
+      }
 
       const paymentId = result?.payment?.id;
       if (!paymentId) {
@@ -92,12 +149,26 @@ export default function CheckoutPage() {
       }
 
       clear();
-      router.push(
-        `/checkout/success?paymentId=${encodeURIComponent(paymentId)}` +
-          (result?.invoice?.number
-            ? `&invoice=${encodeURIComponent(result.invoice.number)}`
-            : ""),
-      );
+      const sp = new URLSearchParams({ paymentId });
+      if (result?.invoice?.number) sp.set("invoice", result.invoice.number);
+      // For guests, surface the new credentials on the success page so they can
+      // save them (no email is sent). Pass via sessionStorage, never the URL, so
+      // the password doesn't leak into browser history or server logs. Shown once.
+      if (isGuest) {
+        sp.set("newAccount", "1");
+        try {
+          window.sessionStorage.setItem(
+            "procheck_new_account",
+            JSON.stringify({
+              email: guestEmail.trim().toLowerCase(),
+              password: guestPassword,
+            }),
+          );
+        } catch {
+          /* ignore storage errors */
+        }
+      }
+      router.push(`/checkout/success?${sp.toString()}`);
     } catch (e) {
       const msg = (e as Error).message || "No pudimos procesar tu pedido.";
       setError(msg);
@@ -110,7 +181,7 @@ export default function CheckoutPage() {
     }
   };
 
-  if (!user || !hydrated || items.length === 0) {
+  if (!checkedAuth || !hydrated || items.length === 0) {
     return (
       <div className="bg-canvas min-h-screen">
         <div className="container-page py-24 flex items-center justify-center">
@@ -147,28 +218,96 @@ export default function CheckoutPage() {
               <h2 className="font-display text-lg font-semibold text-ink-900 mb-5 tracking-tight">
                 Datos de facturación
               </h2>
-              <div className="grid sm:grid-cols-2 gap-4">
-                <div>
-                  <Label>Nombre completo</Label>
-                  <div className="rounded-lg border border-line bg-canvas-2 px-3.5 py-2.5 text-sm text-ink-800">
-                    {user.name || user.email}
+
+              {isGuest ? (
+                <>
+                  <p className="mb-4 text-xs text-ink-500">
+                    Creamos tu cuenta de alumno al confirmar la compra. Te
+                    mostraremos tus datos de acceso al finalizar.
+                  </p>
+                  <div className="grid sm:grid-cols-2 gap-4">
+                    <div>
+                      <Label>Nombre</Label>
+                      <Input
+                        placeholder="Nombre"
+                        value={guestFirstName}
+                        onChange={(e) => setGuestFirstName(e.target.value)}
+                        autoComplete="given-name"
+                      />
+                    </div>
+                    <div>
+                      <Label>Apellido</Label>
+                      <Input
+                        placeholder="Apellido"
+                        value={guestLastName}
+                        onChange={(e) => setGuestLastName(e.target.value)}
+                        autoComplete="family-name"
+                      />
+                    </div>
+                    <div className="sm:col-span-2 min-w-0">
+                      <Label>Correo electrónico</Label>
+                      <Input
+                        type="email"
+                        placeholder="correo@empresa.com"
+                        value={guestEmail}
+                        onChange={(e) => setGuestEmail(e.target.value)}
+                        autoComplete="email"
+                      />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <Label>Contraseña (mín. 8 caracteres)</Label>
+                      <Input
+                        type="password"
+                        placeholder="Crea una contraseña"
+                        value={guestPassword}
+                        onChange={(e) => setGuestPassword(e.target.value)}
+                        autoComplete="new-password"
+                      />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <Label>RFC (opcional)</Label>
+                      <Input
+                        placeholder="XAXX010101000"
+                        value={rfc}
+                        onChange={(e) => setRfc(e.target.value.toUpperCase())}
+                      />
+                    </div>
+                  </div>
+                  <p className="mt-4 text-xs text-ink-500">
+                    ¿Ya tienes cuenta?{" "}
+                    <button
+                      type="button"
+                      onClick={() => router.push("/login?returnTo=/checkout")}
+                      className="font-medium text-coral-600 hover:text-coral-700 underline"
+                    >
+                      Inicia sesión
+                    </button>
+                  </p>
+                </>
+              ) : (
+                <div className="grid sm:grid-cols-2 gap-4">
+                  <div>
+                    <Label>Nombre completo</Label>
+                    <div className="rounded-lg border border-line bg-canvas-2 px-3.5 py-2.5 text-sm text-ink-800">
+                      {user?.name || user?.email}
+                    </div>
+                  </div>
+                  <div className="min-w-0">
+                    <Label>Correo electrónico</Label>
+                    <div className="rounded-lg border border-line bg-canvas-2 px-3.5 py-2.5 text-sm text-ink-800 font-mono break-all">
+                      {user?.email}
+                    </div>
+                  </div>
+                  <div className="sm:col-span-2">
+                    <Label>RFC (opcional)</Label>
+                    <Input
+                      placeholder="XAXX010101000"
+                      value={rfc}
+                      onChange={(e) => setRfc(e.target.value.toUpperCase())}
+                    />
                   </div>
                 </div>
-                <div className="min-w-0">
-                  <Label>Correo electrónico</Label>
-                  <div className="rounded-lg border border-line bg-canvas-2 px-3.5 py-2.5 text-sm text-ink-800 font-mono break-all">
-                    {user.email}
-                  </div>
-                </div>
-                <div className="sm:col-span-2">
-                  <Label>RFC (opcional)</Label>
-                  <Input
-                    placeholder="XAXX010101000"
-                    value={rfc}
-                    onChange={(e) => setRfc(e.target.value.toUpperCase())}
-                  />
-                </div>
-              </div>
+              )}
             </div>
 
             <div className="bg-white border border-line rounded-xl p-6">
@@ -232,7 +371,7 @@ export default function CheckoutPage() {
                     <Label>Nombre del titular</Label>
                     <Input
                       placeholder="Como aparece en la tarjeta"
-                      defaultValue={user.name || ""}
+                      defaultValue={user?.name || ""}
                       autoComplete="cc-name"
                     />
                   </div>

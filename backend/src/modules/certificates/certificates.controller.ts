@@ -49,6 +49,31 @@ export class CertificatesController {
     return this.svc.listMine(req.user as RequestUser);
   }
 
+  // Owner download of one's own DC-3, gated on account verification.
+  // Unverified accounts (guest checkout / self-signup before confirming) must
+  // verify before downloading. Public verification by folio/code is unaffected.
+  @UseGuards(AuthGuard('jwt'))
+  @Get('me/:id/pdf')
+  async myCertPdf(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Req() req: any,
+    @Res() res: Response,
+  ) {
+    const actor = req.user as RequestUser;
+    const account = await this.users.findOne({ where: { id: actor.userId } });
+    if (!account) throw new NotFoundException('User not found');
+    if (!account.isVerified) {
+      throw new ForbiddenException(
+        'Verifica tu cuenta para descargar tu certificado DC-3.',
+      );
+    }
+    const cert = await this.svc.findById(id);
+    if (!cert || cert.userId !== actor.userId) {
+      throw new NotFoundException('Certificate not found');
+    }
+    await this.stream(cert.id, res, cert.dc3Folio || cert.code);
+  }
+
   // Admin — list all certs across the platform.
   @UseGuards(AuthGuard('jwt'), RolesGuard)
   @Roles(Role.PRINCIPAL_ADMIN)

@@ -29,6 +29,7 @@ export type CurrentUser = {
     | "subcontractor"
     | "employee";
   name?: string;
+  isVerified?: boolean;
   [k: string]: unknown;
 };
 

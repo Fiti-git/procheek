@@ -4,14 +4,40 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Response } from 'express';
 import { PaymentsService, RequestUser } from './payments.service';
 import { CheckoutDto } from './dto/checkout.dto';
+import { GuestCheckoutDto } from './dto/guest-checkout.dto';
 import { SimulateWebhookDto } from './dto/webhook.dto';
 import { renderInvoicePdf } from '../certificates/pdf';
 import { Role } from '../../common/roles';
+import { AuthService } from '../auth/auth.service';
 
 @ApiTags('Payments')
 @Controller('payments')
 export class PaymentsController {
-  constructor(private readonly svc: PaymentsService) {}
+  constructor(
+    private readonly svc: PaymentsService,
+    private readonly auth: AuthService,
+  ) {}
+
+  /**
+   * Guest checkout — buy without logging in. Creates a student (employee)
+   * account from the supplied email + password, runs the same paid checkout +
+   * enrollment, and returns a login session plus the credentials so the UI can
+   * show them and log the buyer straight in. No email is sent.
+   */
+  @Post('guest-checkout')
+  async guestCheckout(@Body() dto: GuestCheckoutDto, @Req() req: any) {
+    const session = await this.auth.createGuestAccount(
+      { email: dto.email, password: dto.password, firstName: dto.firstName, lastName: dto.lastName },
+      { userAgent: req.headers?.['user-agent'], ip: req.ip },
+    );
+    const actor: RequestUser = {
+      userId: session.user.id,
+      email: session.user.email,
+      role: session.user.role as Role,
+    };
+    const result = await this.svc.checkout({ items: dto.items }, actor);
+    return { ...result, session };
+  }
 
   @Post('webhook')
   webhook(

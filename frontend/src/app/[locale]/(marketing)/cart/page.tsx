@@ -4,7 +4,6 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Trash2, ShieldCheck, ArrowRight, Minus, Plus, ShoppingBag } from "lucide-react";
 import { useCart } from "@/lib/cart";
-import { getCurrentUser } from "@/lib/api";
 import { imageForCourse } from "@/lib/images";
 import { CourseImage } from "@/components/CourseImage";
 
@@ -14,14 +13,8 @@ export default function CartPage() {
   const { subtotal, iva, total } = totals;
 
   const onCheckout = () => {
-    const user = getCurrentUser();
-    if (!user) {
-      // New buyers coming from the marketing funnel almost always need to
-      // create an account — send them straight to signup, with a visible
-      // "ya tengo cuenta" link back to /login for returning customers.
-      router.push("/register?returnTo=/checkout");
-      return;
-    }
+    // Guests and logged-in users both go straight to checkout. The checkout
+    // page offers guest purchase (account created on confirm) or sign-in.
     router.push("/checkout");
   };
 

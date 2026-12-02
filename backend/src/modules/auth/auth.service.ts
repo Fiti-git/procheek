@@ -121,6 +121,73 @@ export class AuthService {
     };
   }
 
+  /**
+   * Create a student (employee) account for guest checkout. The buyer supplies
+   * an email + password while purchasing without logging in first. The account
+   * starts UNVERIFIED (certificate download is gated until verification). Returns
+   * the created user plus a login session so the caller can log them straight in.
+   * Throws ConflictException if the email already belongs to an account — the
+   * caller should ask that person to log in instead of silently duplicating.
+   */
+  async createGuestAccount(
+    input: { email: string; password: string; firstName: string; lastName: string },
+    meta: { userAgent?: string; ip?: string } = {},
+  ) {
+    const email = input.email.toLowerCase().trim();
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      throw new BadRequestException('Correo inválido');
+    }
+    if (!input.password || input.password.length < 8) {
+      throw new BadRequestException('La contraseña debe tener al menos 8 caracteres');
+    }
+    if (!input.firstName?.trim() || !input.lastName?.trim()) {
+      throw new BadRequestException('Nombre y apellido son obligatorios');
+    }
+
+    const existing = await this.userRepo.findOne({ where: { email } });
+    if (existing) {
+      throw new ConflictException('Ese correo ya tiene una cuenta. Inicia sesión para comprar.');
+    }
+
+    const passwordHash = await bcrypt.hash(input.password, 10);
+    const user = await this.userRepo.save(
+      this.userRepo.create({
+        email,
+        passwordHash,
+        firstName: input.firstName.trim(),
+        lastName: input.lastName.trim(),
+        role: Role.EMPLOYEE,
+        companyId: null,
+        locale: 'es',
+        isActive: true,
+        mustChangePassword: false,
+        isVerified: false,
+      }),
+    );
+
+    await this.users.touchLastLogin(user.id);
+
+    const { token: accessToken } = this.signAccessToken({ id: user.id, email: user.email, role: user.role });
+    const { token: refreshToken } = await this.issueRefreshToken(user.id, meta);
+
+    return {
+      accessToken,
+      refreshToken,
+      tokenType: 'Bearer',
+      expiresIn: ACCESS_TOKEN_TTL_SECONDS,
+      user: {
+        id: user.id,
+        email: user.email,
+        firstName: user.firstName,
+        lastName: user.lastName,
+        role: user.role,
+        locale: user.locale,
+        mustChangePassword: user.mustChangePassword,
+        isVerified: user.isVerified,
+      },
+    };
+  }
+
   private hashToken(token: string) {
     return createHash('sha256').update(token).digest('hex');
   }
@@ -207,6 +274,7 @@ export class AuthService {
         role: user.role,
         locale: user.locale,
         mustChangePassword: user.mustChangePassword,
+        isVerified: user.isVerified,
       },
     };
   }

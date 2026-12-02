@@ -105,6 +105,9 @@ function CertificatesPageInner() {
   const { toast } = useToast();
   const router = useRouter();
   const [mounted, setMounted] = React.useState(false);
+  // Account verification gate: unverified accounts (guest checkout / self-signup
+  // before confirming) can't download their DC-3 until they verify.
+  const [verified, setVerified] = React.useState(true);
   const [rows, setRows] = React.useState<CertRow[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [loadError, setLoadError] = React.useState<string | null>(null);
@@ -117,7 +120,13 @@ function CertificatesPageInner() {
   const [sending, setSending] = React.useState(false);
   const [recerting, setRecerting] = React.useState(false);
 
-  React.useEffect(() => setMounted(true), []);
+  React.useEffect(() => {
+    setMounted(true);
+    const me = getCurrentUser();
+    // Default to verified when the flag is absent (older sessions) so we never
+    // wrongly block an existing learner; only an explicit false gates download.
+    setVerified(me?.isVerified !== false);
+  }, []);
 
   // Fetch the current user's certificates + hydrate course/holder labels.
   React.useEffect(() => {
@@ -441,14 +450,25 @@ function CertificatesPageInner() {
                       >
                         <RefreshCw className="h-4 w-4" />
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => downloadCert(c.folio)}
-                        title="Descargar PDF"
-                        className="p-2 rounded-lg text-ink-700 hover:bg-canvas-2 hover:text-coral-500 transition-colors"
-                      >
-                        <Download className="h-4 w-4" />
-                      </button>
+                      {verified ? (
+                        <button
+                          type="button"
+                          onClick={() => downloadCert(c.folio)}
+                          title="Descargar PDF"
+                          className="p-2 rounded-lg text-ink-700 hover:bg-canvas-2 hover:text-coral-500 transition-colors"
+                        >
+                          <Download className="h-4 w-4" />
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled
+                          title="Verifica tu cuenta para descargar tu certificado DC-3"
+                          className="p-2 rounded-lg text-ink-300 cursor-not-allowed"
+                        >
+                          <Download className="h-4 w-4" />
+                        </button>
+                      )}
                     </div>
                   </td>
                 </tr>
@@ -568,13 +588,24 @@ function CertificatesPageInner() {
               >
                 <Mail className="h-4 w-4" /> Enviar por correo
               </button>
-              <button
-                type="button"
-                onClick={() => downloadCert(detailOpen.folio)}
-                className="btn-primary"
-              >
-                <Download className="h-4 w-4" /> Descargar PDF
-              </button>
+              {verified ? (
+                <button
+                  type="button"
+                  onClick={() => downloadCert(detailOpen.folio)}
+                  className="btn-primary"
+                >
+                  <Download className="h-4 w-4" /> Descargar PDF
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled
+                  title="Verifica tu cuenta para descargar tu certificado DC-3"
+                  className="btn-primary opacity-50 cursor-not-allowed"
+                >
+                  <Download className="h-4 w-4" /> Verifica tu cuenta
+                </button>
+              )}
             </div>
           </div>
         )}

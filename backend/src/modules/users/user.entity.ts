@@ -58,6 +58,12 @@ export class User {
   @Column({ type: 'boolean', name: 'must_change_password', default: false })
   mustChangePassword!: boolean;
 
+  // Account verification. Guest-checkout and public self-signup accounts start
+  // unverified; verification (email confirmation) is required before the DC-3
+  // certificate can be downloaded from the learner's own dashboard.
+  @Column({ type: 'boolean', name: 'is_verified', default: false })
+  isVerified!: boolean;
+
   @Column({ type: 'timestamptz', name: 'last_login_at', nullable: true })
   lastLoginAt!: Date | null;
 

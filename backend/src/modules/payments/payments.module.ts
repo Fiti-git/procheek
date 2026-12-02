@@ -9,10 +9,12 @@ import { PaymentsController } from './payments.controller';
 import { Course } from '../courses/course.entity';
 import { User } from '../users/user.entity';
 import { Enrollment } from '../enrollments/enrollment.entity';
+import { AuthModule } from '../auth/auth.module';
 
 @Module({
   imports: [
     ConfigModule,
+    AuthModule,
     TypeOrmModule.forFeature([Payment, Invoice, Course, User, Enrollment, PaymentWebhookEvent]),
   ],
   controllers: [PaymentsController],
