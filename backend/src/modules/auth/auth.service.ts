@@ -89,7 +89,9 @@ export class AuthService {
         passwordHash,
         firstName: dto.firstName.trim(),
         lastName: dto.lastName.trim(),
-        role: Role.CLIENT,
+        // Public self-registration creates a student (employee/alumno) account
+        // so the person lands in the learning experience, not the client-admin view.
+        role: Role.EMPLOYEE,
         companyId,
         locale: 'es',
         isActive: true,
