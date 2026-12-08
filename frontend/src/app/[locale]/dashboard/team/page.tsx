@@ -645,7 +645,7 @@ function TeamPageInner() {
 
 export default function TeamPage() {
   return (
-    <RoleGate allow={["principal_admin","client","client_admin","subcontractor","employee"]}>
+    <RoleGate allow={["principal_admin", "client_admin"]}>
       <TeamPageInner />
     </RoleGate>
   );

@@ -33,11 +33,18 @@ type NavItem = {
   icon: React.ComponentType<{ className?: string }>;
 };
 
+// Shown to every learner (employee, subcontractor, client, client_admin, admin).
 const complianceItems: NavItem[] = [
   { href: "/dashboard/courses", label: "Cursos", icon: BookOpen },
   { href: "/dashboard/study-plan", label: "Mi ruta", icon: Route },
   { href: "/dashboard/certificates", label: "Certificados", icon: Award },
   { href: "/dashboard/library", label: "Biblioteca", icon: Library },
+];
+
+// Management views — only company admins and the principal admin.
+// A rank-and-file employee/subcontractor must not see team management or
+// company-wide reports.
+const managementItems: NavItem[] = [
   { href: "/dashboard/team", label: "Equipo", icon: Users },
   { href: "/dashboard/reports", label: "Reportes", icon: BarChart3 },
 ];
@@ -164,6 +171,8 @@ export function DashboardSidebar() {
     role === "subcontractor" ||
     role === "employee" ||
     !user;
+  const showManagement =
+    role === "principal_admin" || role === "client_admin";
 
   return (
     <aside className="hidden md:flex flex-col w-64 shrink-0 bg-white border-r border-line">
@@ -194,6 +203,13 @@ export function DashboardSidebar() {
           <NavGroup
             title="Cumplimiento"
             items={complianceItems}
+            pathname={pathname}
+          />
+        )}
+        {showManagement && (
+          <NavGroup
+            title="Gestión"
+            items={managementItems}
             pathname={pathname}
           />
         )}

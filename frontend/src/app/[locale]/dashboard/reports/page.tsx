@@ -276,7 +276,7 @@ function SalesChart({ data }: { data: SalesPoint[] }) {
 
 export default function ReportsPage() {
   return (
-    <RoleGate allow={["principal_admin","client","client_admin","subcontractor","employee"]}>
+    <RoleGate allow={["principal_admin", "client_admin"]}>
       <ReportsPageInner />
     </RoleGate>
   );

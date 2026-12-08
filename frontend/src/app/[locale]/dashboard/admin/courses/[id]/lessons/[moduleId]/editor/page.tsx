@@ -27,6 +27,7 @@ import {
 } from "lucide-react";
 import { apiGet, apiPost, apiPut } from "@/lib/api";
 import { cn } from "@/lib/cn";
+import { RoleGate } from "@/components/RoleGate";
 import { BlockRenderer } from "@/components/lesson/Blocks";
 import type { BlockType, StudentBlock } from "@/lib/block-types";
 
@@ -178,7 +179,7 @@ const BLOCK_PRESETS: {
 
 const uid = () => Math.random().toString(36).slice(2, 9);
 
-export default function LessonEditor({
+function LessonEditorInner({
   params,
 }: {
   params: Promise<{ id: string; moduleId: string; locale: string }>;
@@ -1474,5 +1475,15 @@ function EditorGuide() {
         </div>
       )}
     </div>
+  );
+}
+
+export default function LessonEditor(props: {
+  params: Promise<{ id: string; moduleId: string; locale: string }>;
+}) {
+  return (
+    <RoleGate allow={["principal_admin"]}>
+      <LessonEditorInner {...props} />
+    </RoleGate>
   );
 }
