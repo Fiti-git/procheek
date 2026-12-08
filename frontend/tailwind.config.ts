@@ -6,6 +6,22 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
+        // Primary action color for the learning experience (Coach IA, lesson
+        // blocks, practice, streaks). Emerald scale centered so brand-600
+        // matches the existing `success` green (#059669).
+        brand: {
+          DEFAULT: "#059669",
+          50: "#ECFDF5",
+          100: "#D1FAE5",
+          200: "#A7F3D0",
+          300: "#6EE7B7",
+          400: "#34D399",
+          500: "#10B981",
+          600: "#059669",
+          700: "#047857",
+          800: "#065F46",
+          900: "#064E3B",
+        },
         ink: {
           DEFAULT: "#0F1725",
           50: "#F7F8FA",
@@ -86,7 +102,7 @@ const config: Config = {
     },
   },
   safelist: [
-    { pattern: /^(bg|text|border)-(ink|canvas|line|coral|success|warn|danger|navy)/ },
+    { pattern: /^(bg|text|border)-(brand|ink|canvas|line|coral|success|warn|danger|navy)/ },
   ],
   plugins: [],
 };
