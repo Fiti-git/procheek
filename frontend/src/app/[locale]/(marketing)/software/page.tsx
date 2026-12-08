@@ -120,7 +120,7 @@ export default async function SoftwarePage() {
       per: t("enterprisePer"),
       desc: t("enterpriseDesc"),
       features: {
-        [t("featUsersUpTo25")]: false,
+        [t("featUsersUnlimited")]: true,
         [t("featNomCatalog")]: true,
         [t("featDc3")]: true,
         [t("featBasicReports")]: true,
