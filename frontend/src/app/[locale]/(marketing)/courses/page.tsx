@@ -1,10 +1,14 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ShieldAlert, Loader2 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import CourseCard from "@/components/CourseCard";
-import CourseFilters from "@/components/CourseFilters";
+import CourseFilters, {
+  emptyFilterState,
+  type CourseFilterState,
+  type DurationKey,
+} from "@/components/CourseFilters";
 import {
   fetchCourses,
   type Course,
@@ -19,11 +23,34 @@ const industryOrder: Industry[] = [
   "general",
 ];
 
+type SortKey = "relevance" | "priceAsc" | "priceDesc" | "duration";
+type TabKey = "todos" | "basicos" | "compl";
+
+function inDurationBucket(hours: number, bucket: DurationKey | null): boolean {
+  if (!bucket) return true;
+  switch (bucket) {
+    case "lt2":
+      return hours < 2;
+    case "2-4":
+      return hours >= 2 && hours <= 4;
+    case "4-8":
+      return hours > 4 && hours <= 8;
+    case "gt8":
+      return hours > 8;
+    default:
+      return true;
+  }
+}
+
 export default function CoursesPage() {
   const t = useTranslations("Courses");
   const [items, setItems] = useState<Course[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  const [filters, setFilters] = useState<CourseFilterState>(emptyFilterState);
+  const [sort, setSort] = useState<SortKey>("relevance");
+  const [tab, setTab] = useState<TabKey>("todos");
 
   useEffect(() => {
     let cancelled = false;
@@ -51,17 +78,66 @@ export default function CoursesPage() {
     };
   }, []);
 
-  const grouped = industryOrder
-    .map((industry) => {
-      const subset = items
-        .filter((c) => c.industry === industry)
-        .sort((a, b) => {
+  // Apply tab + sidebar filters.
+  const filtered = useMemo(() => {
+    return items.filter((c) => {
+      // Tab (level) filter.
+      if (tab === "basicos" && c.tier !== "basico") return false;
+      if (tab === "compl" && c.tier !== "complementario") return false;
+
+      // Sidebar tier checkboxes.
+      if (filters.tiers.length > 0 && !filters.tiers.includes(c.tier))
+        return false;
+
+      // Industry checkboxes.
+      if (
+        filters.industries.length > 0 &&
+        !filters.industries.includes(c.industry)
+      )
+        return false;
+
+      // Price ceiling (free courses always pass).
+      if (c.price > filters.price) return false;
+
+      // Duration bucket.
+      if (!inDurationBucket(c.hours, filters.duration)) return false;
+
+      return true;
+    });
+  }, [items, tab, filters]);
+
+  const sortCourses = (list: Course[]): Course[] => {
+    const copy = [...list];
+    switch (sort) {
+      case "priceAsc":
+        return copy.sort((a, b) => a.price - b.price);
+      case "priceDesc":
+        return copy.sort((a, b) => b.price - a.price);
+      case "duration":
+        return copy.sort((a, b) => a.hours - b.hours);
+      case "relevance":
+      default:
+        return copy.sort((a, b) => {
           if (a.tier === b.tier) return a.code.localeCompare(b.code);
           return a.tier === "basico" ? -1 : 1;
         });
+    }
+  };
+
+  const grouped = industryOrder
+    .map((industry) => {
+      const subset = sortCourses(
+        filtered.filter((c) => c.industry === industry),
+      );
       return { industry, items: subset };
     })
     .filter((g) => g.items.length > 0);
+
+  const clearAll = () => {
+    setFilters(emptyFilterState);
+    setTab("todos");
+    setSort("relevance");
+  };
 
   const industryLabel = (i: Industry) =>
     ({
@@ -80,6 +156,12 @@ export default function CoursesPage() {
       mineria: t("industryMineriaDesc"),
       general: t("industryGeneralDesc"),
     })[i];
+
+  const tabs: { key: TabKey; label: string }[] = [
+    { key: "todos", label: t("tabAll") },
+    { key: "basicos", label: t("tabBasic") },
+    { key: "compl", label: t("tabComplementary") },
+  ];
 
   return (
     <div className="bg-canvas min-h-screen">
@@ -101,7 +183,7 @@ export default function CoursesPage() {
                 STPS · NOM
               </span>
               <span className="text-xs text-white/60">
-                DC-3 · {t("showing", { count: items.length })}
+                DC-3 · {t("showing", { count: filtered.length })}
               </span>
             </div>
           </div>
@@ -110,36 +192,42 @@ export default function CoursesPage() {
 
       <div className="container-page py-12 md:py-16">
         <div className="mb-6 flex flex-wrap gap-2">
-          {[
-            { key: "todos", label: t("tabAll"), active: true },
-            { key: "basicos", label: t("tabBasic"), active: false },
-            { key: "compl", label: t("tabComplementary"), active: false },
-          ].map((tab) => (
+          {tabs.map((tb) => (
             <button
-              key={tab.key}
+              key={tb.key}
+              onClick={() => setTab(tb.key)}
               className={
-                tab.active
+                tab === tb.key
                   ? "px-4 h-9 rounded-full font-medium text-sm bg-ink-900 text-white"
                   : "px-4 h-9 rounded-full font-medium text-sm bg-white border border-line text-ink-700 hover:border-line-strong"
               }
             >
-              {tab.label}
+              {tb.label}
             </button>
           ))}
         </div>
 
         <div className="flex flex-col lg:flex-row gap-8">
-          <CourseFilters industries={Array.from(new Set(items.map((c) => c.industry)))} />
+          <CourseFilters
+            industries={Array.from(new Set(items.map((c) => c.industry)))}
+            value={filters}
+            onChange={setFilters}
+            onClear={clearAll}
+          />
           <div className="flex-1">
             <div className="mb-4 flex items-center justify-between text-sm">
               <span className="text-ink-500">
-                {t("showing", { count: items.length })}
+                {t("showing", { count: filtered.length })}
               </span>
-              <select className="h-10 rounded-lg border border-line bg-white px-3 text-sm text-ink-800 focus:outline-none focus:border-ink">
-                <option>{t("sortRelevance")}</option>
-                <option>{t("sortPriceAsc")}</option>
-                <option>{t("sortPriceDesc")}</option>
-                <option>{t("sortDuration")}</option>
+              <select
+                value={sort}
+                onChange={(e) => setSort(e.target.value as SortKey)}
+                className="h-10 rounded-lg border border-line bg-white px-3 text-sm text-ink-800 focus:outline-none focus:border-ink"
+              >
+                <option value="relevance">{t("sortRelevance")}</option>
+                <option value="priceAsc">{t("sortPriceAsc")}</option>
+                <option value="priceDesc">{t("sortPriceDesc")}</option>
+                <option value="duration">{t("sortDuration")}</option>
               </select>
             </div>
 
@@ -167,7 +255,9 @@ export default function CoursesPage() {
                   {t("noResults")}
                 </h3>
                 <p className="mt-2 text-sm text-ink-700">{t("noResultsHint")}</p>
-                <button className="btn-ghost mt-4">{t("clearFilters")}</button>
+                <button onClick={clearAll} className="btn-ghost mt-4">
+                  {t("clearFilters")}
+                </button>
               </div>
             ) : (
               <div className="space-y-12">
