@@ -30,12 +30,13 @@ function make() {
   const config = { get: jest.fn((_k: string, def: any) => def) } as any;
   const mail = { sendPasswordReset: jest.fn().mockResolvedValue(undefined) } as any;
   const resets = repo();
+  const verifications = repo();
   const refresh = repo();
   const blocklist = repo();
   const userRepo = repo();
   const companyRepo = repo();
-  const svc = new AuthService(jwt, usersSvc, config, mail, resets, refresh, blocklist, userRepo, companyRepo);
-  return { svc, jwt, usersSvc, config, mail, resets, refresh, blocklist, userRepo, companyRepo };
+  const svc = new AuthService(jwt, usersSvc, config, mail, resets, verifications, refresh, blocklist, userRepo, companyRepo);
+  return { svc, jwt, usersSvc, config, mail, resets, verifications, refresh, blocklist, userRepo, companyRepo };
 }
 
 describe('AuthService', () => {
