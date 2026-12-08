@@ -24,6 +24,7 @@ import {
   X,
   BookOpen,
   ChevronDown,
+  ClipboardList,
 } from "lucide-react";
 import { apiGet, apiPost, apiPut } from "@/lib/api";
 import { cn } from "@/lib/cn";
@@ -71,6 +72,109 @@ const BLOCK_HELP: Partial<Record<BlockType, string>> = {
   interactive_video:
     "Un video que se pausa para hacer preguntas. Pega la URL del video y agrega puntos de control con su pregunta.",
 };
+
+// ---------------------------------------------------------------------------
+// Bulk question import
+//
+// Lets the admin paste many multiple-choice questions at once instead of
+// adding them one block at a time. Format (one question per blank-line group):
+//
+//   ¿Cuál es el porcentaje mínimo para aprobar?
+//   - 70%
+//   * 90%
+//   - 100%
+//
+// Rules:
+//   • First non-option line in a group is the question prompt. An optional
+//     leading "P:" / "Q:" / "1)" / "1." numbering is stripped.
+//   • Option lines start with "*", "-", "•" or a letter like "a)".
+//     A "*" (or "[x]") marks the correct option; "-" marks a wrong one.
+//   • At least one "*" per question. Several "*" → multi-answer question.
+//   • Blank line separates questions.
+// ---------------------------------------------------------------------------
+export interface ParsedQuestion {
+  prompt: string;
+  multi: boolean;
+  options: { id: string; text: string; correct: boolean; explanation: string }[];
+}
+
+const OPTION_ID = "abcdefghijklmnopqrstuvwxyz";
+
+function parseBulkQuestions(raw: string): {
+  questions: ParsedQuestion[];
+  errors: string[];
+} {
+  const errors: string[] = [];
+  const questions: ParsedQuestion[] = [];
+  // Split into groups separated by one or more blank lines.
+  const groups = raw
+    .replace(/\r\n/g, "\n")
+    .split(/\n\s*\n/)
+    .map((g) => g.trim())
+    .filter(Boolean);
+
+  groups.forEach((group, gi) => {
+    const lines = group
+      .split("\n")
+      .map((l) => l.trim())
+      .filter(Boolean);
+    if (!lines.length) return;
+
+    let prompt = "";
+    const options: ParsedQuestion["options"] = [];
+
+    for (const line of lines) {
+      // Correct option: starts with * or [x]/[*]
+      const correctMatch = line.match(/^(?:\*|\[\s*[x*]\s*\])\s*(.+)$/i);
+      // Wrong option: starts with -, •, or a) / a. / (a)
+      const wrongMatch = line.match(/^(?:-|•|[a-z][.)]|\([a-z]\))\s*(.+)$/i);
+
+      if (correctMatch) {
+        options.push({
+          id: OPTION_ID[options.length] || `o${options.length}`,
+          text: correctMatch[1].trim(),
+          correct: true,
+          explanation: "",
+        });
+      } else if (wrongMatch && (prompt || options.length)) {
+        // Only treat as an option once we already have a prompt (so a
+        // leading "- " on the prompt line itself isn't eaten).
+        options.push({
+          id: OPTION_ID[options.length] || `o${options.length}`,
+          text: wrongMatch[1].trim(),
+          correct: false,
+          explanation: "",
+        });
+      } else if (!prompt) {
+        // First non-option line = prompt. Strip "P:" / "Q:" / "1)" / "1." etc.
+        prompt = line.replace(/^(?:p|q|pregunta)\s*[:.\-]\s*/i, "").replace(/^\d+[.)]\s*/, "").trim();
+      } else {
+        // Extra prose line after prompt but before options — append to prompt.
+        prompt += " " + line;
+      }
+    }
+
+    const n = gi + 1;
+    if (!prompt) {
+      errors.push(`Pregunta ${n}: falta el enunciado.`);
+      return;
+    }
+    if (options.length < 2) {
+      errors.push(`Pregunta ${n} ("${prompt.slice(0, 40)}…"): necesita al menos 2 opciones.`);
+      return;
+    }
+    if (!options.some((o) => o.correct)) {
+      errors.push(
+        `Pregunta ${n} ("${prompt.slice(0, 40)}…"): marca la opción correcta con "*".`,
+      );
+      return;
+    }
+    const multi = options.filter((o) => o.correct).length > 1;
+    questions.push({ prompt, multi, options });
+  });
+
+  return { questions, errors };
+}
 
 const BLOCK_PRESETS: {
   type: BlockType;
@@ -193,6 +297,7 @@ function LessonEditorInner({
   const [preview, setPreview] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [aiOpen, setAiOpen] = useState(false);
+  const [bulkOpen, setBulkOpen] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -235,6 +340,20 @@ function LessonEditorInner({
     setBlocks((b) => (replace ? mapped : [...b, ...mapped]));
     setAiOpen(false);
     setMsg(`IA generó ${mapped.length} bloque(s) — revisa y guarda.`);
+    setTimeout(() => setMsg(null), 4000);
+  };
+
+  const addBulkQuestions = (questions: ParsedQuestion[]) => {
+    const mapped: EditorBlock[] = questions.map((q) => ({
+      localId: uid(),
+      blockType: "question",
+      narrationEs: "",
+      required: true,
+      payload: { prompt: q.prompt, multi: q.multi, options: q.options },
+    }));
+    setBlocks((b) => [...b, ...mapped]);
+    setBulkOpen(false);
+    setMsg(`Se agregaron ${mapped.length} pregunta(s) — revisa y guarda.`);
     setTimeout(() => setMsg(null), 4000);
   };
 
@@ -354,6 +473,12 @@ function LessonEditorInner({
             <Sparkles className="h-4 w-4" /> Generar con IA
           </button>
           <button
+            onClick={() => setBulkOpen(true)}
+            className="inline-flex items-center gap-2 rounded-lg border border-ink-200 px-4 py-2 text-sm hover:bg-ink-50"
+          >
+            <ClipboardList className="h-4 w-4" /> Importar preguntas
+          </button>
+          <button
             onClick={() => setPreview(true)}
             className="inline-flex items-center gap-2 rounded-lg border border-ink-200 px-4 py-2 text-sm hover:bg-ink-50"
           >
@@ -420,6 +545,168 @@ function LessonEditorInner({
           onGenerated={addGeneratedBlocks}
         />
       )}
+
+      {bulkOpen && (
+        <BulkImportModal
+          onClose={() => setBulkOpen(false)}
+          onImport={addBulkQuestions}
+        />
+      )}
+    </div>
+  );
+}
+
+const BULK_EXAMPLE = `¿Cuál es el porcentaje mínimo para obtener la constancia DC-3?
+- 70%
+- 80%
+* 90%
+- 100%
+
+¿Cada cuánto debe renovarse la capacitación NOM-009 de trabajos en altura?
+* Cada año
+- Cada 3 años
+- Solo una vez
+- Nunca`;
+
+function BulkImportModal({
+  onClose,
+  onImport,
+}: {
+  onClose: () => void;
+  onImport: (questions: ParsedQuestion[]) => void;
+}) {
+  const [text, setText] = useState("");
+  const { questions, errors } = parseBulkQuestions(text);
+  const canImport = questions.length > 0 && errors.length === 0;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-ink-900/40 p-4"
+      onClick={onClose}
+    >
+      <div
+        className="flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between border-b border-ink-100 p-4">
+          <div className="flex items-center gap-2">
+            <ClipboardList className="h-5 w-5 text-brand-600" />
+            <h2 className="text-base font-semibold text-ink-900">
+              Importar preguntas en bloque
+            </h2>
+          </div>
+          <button
+            onClick={onClose}
+            className="rounded-lg p-2 hover:bg-ink-50"
+            aria-label="Cerrar"
+          >
+            <X className="h-5 w-5 text-ink-500" />
+          </button>
+        </div>
+
+        <div className="flex-1 overflow-y-auto p-4">
+          <p className="mb-2 text-sm text-ink-600">
+            Pega varias preguntas de opción múltiple a la vez. Una pregunta por
+            grupo (separado por una línea en blanco). Marca la opción correcta
+            con <code className="rounded bg-ink-100 px-1">*</code> y las
+            incorrectas con <code className="rounded bg-ink-100 px-1">-</code>.
+            Marca varias con <code className="rounded bg-ink-100 px-1">*</code>{" "}
+            para una pregunta de respuesta múltiple.
+          </p>
+
+          <textarea
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            placeholder={BULK_EXAMPLE}
+            rows={12}
+            className="w-full rounded-lg border border-ink-200 p-3 font-mono text-sm focus:border-brand-400 focus:outline-none"
+          />
+
+          <div className="mt-2 flex items-center justify-between text-xs">
+            <button
+              type="button"
+              onClick={() => setText(BULK_EXAMPLE)}
+              className="text-brand-600 hover:underline"
+            >
+              Usar ejemplo
+            </button>
+            {text.trim() && (
+              <span
+                className={cn(
+                  "font-medium",
+                  canImport ? "text-emerald-600" : "text-ink-400",
+                )}
+              >
+                {questions.length} pregunta(s) detectada(s)
+              </span>
+            )}
+          </div>
+
+          {errors.length > 0 && (
+            <div className="mt-3 space-y-1 rounded-lg bg-danger-bg p-3 text-xs text-danger">
+              {errors.map((e, i) => (
+                <div key={i}>⚠ {e}</div>
+              ))}
+            </div>
+          )}
+
+          {questions.length > 0 && (
+            <div className="mt-3 space-y-2">
+              <div className="text-xs font-medium text-ink-500">
+                Vista previa
+              </div>
+              {questions.map((q, i) => (
+                <div
+                  key={i}
+                  className="rounded-lg border border-ink-100 bg-ink-50/50 p-3"
+                >
+                  <div className="text-sm font-medium text-ink-800">
+                    {i + 1}. {q.prompt}
+                    {q.multi && (
+                      <span className="ml-2 rounded bg-brand-100 px-1.5 py-0.5 text-[10px] font-semibold text-brand-700">
+                        RESPUESTA MÚLTIPLE
+                      </span>
+                    )}
+                  </div>
+                  <ul className="mt-1 space-y-0.5 text-sm">
+                    {q.options.map((o) => (
+                      <li
+                        key={o.id}
+                        className={cn(
+                          "flex items-center gap-2",
+                          o.correct
+                            ? "font-medium text-emerald-700"
+                            : "text-ink-600",
+                        )}
+                      >
+                        <span>{o.correct ? "✓" : "○"}</span>
+                        {o.text}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="flex justify-end gap-2 border-t border-ink-100 p-4">
+          <button
+            onClick={onClose}
+            className="rounded-lg border border-ink-200 px-4 py-2 text-sm hover:bg-ink-50"
+          >
+            Cancelar
+          </button>
+          <button
+            onClick={() => onImport(questions)}
+            disabled={!canImport}
+            className="inline-flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-50"
+          >
+            <Plus className="h-4 w-4" /> Agregar {questions.length || ""}{" "}
+            pregunta(s)
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
