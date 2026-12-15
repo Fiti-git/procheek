@@ -23,6 +23,7 @@ import {
   KeyRound,
   Bot,
   Route,
+  ShoppingBag,
 } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { getCurrentUser, type CurrentUser } from "@/lib/api";
@@ -36,6 +37,7 @@ type NavItem = {
 // Shown to every learner (employee, subcontractor, client, client_admin, admin).
 const complianceItems: NavItem[] = [
   { href: "/dashboard/courses", label: "Cursos", icon: BookOpen },
+  { href: "/dashboard/store", label: "Tienda", icon: ShoppingBag },
   { href: "/dashboard/study-plan", label: "Mi ruta", icon: Route },
   { href: "/dashboard/certificates", label: "Certificados", icon: Award },
   { href: "/dashboard/library", label: "Biblioteca", icon: Library },

@@ -93,15 +93,22 @@ function MyCoursesPageInner() {
     };
   }, []);
 
-  const enrollFree = async (course: Course) => {
+  const [enrolling, setEnrolling] = useState<string | null>(null);
+
+  // Both the free "Enrolarme gratis" and the paid "Comprar" paths enroll the
+  // student instantly inside the dashboard (demo mode: no real charge, no
+  // bounce to the public marketing page).
+  const purchaseCourse = async (course: Course, redirect = true) => {
+    setEnrolling(course.id);
     try {
       await apiPost("/enrollments", { courseId: course.id });
+      setEnrolledCourseIds((prev) => new Set(prev).add(course.id));
       toast({
-        title: "Inscripción exitosa",
+        title: course.tier === "basico" ? "Inscripción exitosa" : "Compra confirmada",
         description: course.title,
         variant: "success",
       });
-      router.push(`/dashboard/courses/${course.id}`);
+      if (redirect) router.push(`/dashboard/courses/${course.id}`);
     } catch (err) {
       const msg =
         err instanceof Error ? err.message : "No se pudo completar la inscripción";
@@ -110,6 +117,8 @@ function MyCoursesPageInner() {
         description: msg,
         variant: "error",
       });
+    } finally {
+      setEnrolling(null);
     }
   };
 
@@ -320,21 +329,16 @@ function MyCoursesPageInner() {
                   <span className="font-display text-xl font-semibold text-ink-900">
                     ${c.price.toLocaleString("es-MX")}
                   </span>
-                  {c.tier === "basico" ? (
-                    <button
-                      className="btn-primary text-xs py-2 px-3"
-                      onClick={() => enrollFree(c)}
-                    >
-                      Enrolarme gratis
-                    </button>
-                  ) : (
-                    <Link
-                      href={`/courses/${c.code}`}
-                      className="btn-primary text-xs py-2 px-3"
-                    >
-                      Comprar
-                    </Link>
-                  )}
+                  <button
+                    className="btn-primary text-xs py-2 px-3 inline-flex items-center gap-1.5 disabled:opacity-60"
+                    onClick={() => purchaseCourse(c)}
+                    disabled={enrolling === c.id}
+                  >
+                    {enrolling === c.id && (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    )}
+                    {c.tier === "basico" ? "Enrolarme gratis" : "Comprar"}
+                  </button>
                 </div>
               </div>
             </div>
