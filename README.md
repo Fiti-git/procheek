@@ -1,4 +1,4 @@
-# PROCHEECK
+# PROCHECK
 
 Construction safety training & certification platform for the Mexican market (NOM/STPS/DC-3 compliance).
 

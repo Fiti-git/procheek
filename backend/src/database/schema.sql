@@ -1,4 +1,4 @@
--- PROCHEECK initial schema
+-- PROCHECK initial schema
 -- Postgres 14+
 
 CREATE EXTENSION IF NOT EXISTS pgcrypto;

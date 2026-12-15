@@ -22,7 +22,7 @@ export interface AnalyticsPdfData {
 export function renderAnalyticsPdf(data: AnalyticsPdfData): NodeJS.ReadableStream {
   const doc = new PDFDocument({ size: 'LETTER', margin: 40 });
 
-  doc.fillColor('#1e3a8a').fontSize(20).font('Helvetica-Bold').text('PROCHEECK — Reporte', 40, 40);
+  doc.fillColor('#1e3a8a').fontSize(20).font('Helvetica-Bold').text('PROCHECK — Reporte', 40, 40);
   doc.fillColor('#64748b').fontSize(9).font('Helvetica')
      .text(data.scopeLabel, 40, 66);
   doc.text(new Date().toLocaleString('es-MX', { dateStyle: 'long', timeStyle: 'short' }), 40, 78);

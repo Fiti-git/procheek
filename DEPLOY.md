@@ -1,4 +1,4 @@
-# PROCHEECK — Deployment guide
+# PROCHECK — Deployment guide
 
 Single-server Docker Compose deployment. Suitable for a small VPS (2 vCPU / 4 GB RAM to start).
 

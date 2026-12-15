@@ -574,7 +574,7 @@ const fmtMxn = (n: number) =>
 export function renderInvoicePdf(data: InvoicePdfData): NodeJS.ReadableStream {
   const doc = new PDFDocument({ size: 'LETTER', margin: 50 });
 
-  doc.fontSize(22).font('Helvetica-Bold').fillColor('#1e3a8a').text('PROCHEECK', 50, 50);
+  doc.fontSize(22).font('Helvetica-Bold').fillColor('#1e3a8a').text('PROCHECK', 50, 50);
   doc.fontSize(9).font('Helvetica').fillColor('#475569')
      .text('Capacitación y certificación en seguridad', 50, 76);
 
@@ -635,7 +635,7 @@ export function renderInvoicePdf(data: InvoicePdfData): NodeJS.ReadableStream {
        .text(`CFDI UUID: ${data.cfdiUuid}`, 50, doc.page.height - 80);
   }
   doc.fontSize(8).fillColor('#94a3b8')
-     .text('Documento generado electrónicamente por PROCHEECK.',
+     .text('Documento generado electrónicamente por PROCHECK.',
            50, doc.page.height - 60, { align: 'center', width: doc.page.width - 100 });
 
   doc.end();

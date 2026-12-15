@@ -42,7 +42,7 @@ const updates = [
   const ws = wb.addWorksheet(SHEET_NAME, { views: [{ state: 'frozen', ySplit: 2 }] });
 
   ws.mergeCells('A1:D1');
-  ws.getCell('A1').value = 'PROCHEECK — Build status update (2026-07-13)';
+  ws.getCell('A1').value = 'PROCHECK — Build status update (2026-07-13)';
   ws.getCell('A1').font = { bold: true, size: 14 };
 
   ws.getRow(2).values = ['Area', 'Item', 'Status', 'Notes'];

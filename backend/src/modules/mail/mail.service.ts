@@ -102,7 +102,7 @@ function emailNote(innerHtml: string): string {
 export class MailService implements OnModuleInit {
   private readonly logger = new Logger(MailService.name);
   private resend: Resend | null = null;
-  private from = 'PROCHEECK <onboarding@resend.dev>';
+  private from = 'PROCHECK <onboarding@resend.dev>';
   private appUrl = 'http://localhost:3000';
 
   constructor(private readonly config: ConfigService) {}
@@ -148,11 +148,11 @@ export class MailService implements OnModuleInit {
   }
 
   async sendPasswordReset(to: string, resetUrl: string) {
-    const subject = 'Restablecer contraseña — PROCHEECK';
+    const subject = 'Restablecer contraseña — PROCHECK';
     const text =
       `Hola,\n\nRecibimos una solicitud para restablecer tu contraseña.\n\n` +
       `Abre este enlace para elegir una nueva (válido por 1 hora):\n\n${resetUrl}\n\n` +
-      `Si no solicitaste este correo, ignóralo. Tu contraseña actual seguirá funcionando.\n\n— PROCHEECK`;
+      `Si no solicitaste este correo, ignóralo. Tu contraseña actual seguirá funcionando.\n\n— PROCHECK`;
     const html = emailLayout({
       appUrl: this.appUrl,
       preheader: 'Restablece tu contraseña de PROCHECK. El enlace expira en 1 hora.',
@@ -193,15 +193,15 @@ export class MailService implements OnModuleInit {
     companyName?: string;
   }) {
     const loginUrl = `${this.appUrl}/login`;
-    const subject = 'Bienvenido a PROCHEECK — tu cuenta está lista';
+    const subject = 'Bienvenido a PROCHECK — tu cuenta está lista';
     const text =
       `Hola ${args.firstName},\n\n` +
-      `${args.invitedByName ? `${args.invitedByName} te ha` : 'Te hemos'} invitado a PROCHEECK` +
+      `${args.invitedByName ? `${args.invitedByName} te ha` : 'Te hemos'} invitado a PROCHECK` +
       `${args.companyName ? ` en ${args.companyName}` : ''}.\n\n` +
       `Tu correo: ${args.to}\n` +
       `Contraseña temporal: ${args.tempPassword}\n\n` +
       `Inicia sesión aquí: ${loginUrl}\n\n` +
-      `Por seguridad, se te pedirá cambiar tu contraseña al ingresar por primera vez.\n\n— PROCHEECK`;
+      `Por seguridad, se te pedirá cambiar tu contraseña al ingresar por primera vez.\n\n— PROCHECK`;
     const html = emailLayout({
       appUrl: this.appUrl,
       preheader: 'Tu cuenta PROCHECK está lista. Inicia sesión con tu contraseña temporal.',
@@ -236,7 +236,7 @@ export class MailService implements OnModuleInit {
       `Hola ${args.firstName},\n\n` +
       `Tu certificado del curso "${args.courseTitle}" (${args.code}) vence el ${expiresStr} ` +
       `(${args.daysLeft} día${args.daysLeft === 1 ? '' : 's'}).\n\n` +
-      `Para mantener tu cumplimiento NOM/STPS, inicia la recertificación desde tu panel:\n${dashUrl}\n\n— PROCHEECK`;
+      `Para mantener tu cumplimiento NOM/STPS, inicia la recertificación desde tu panel:\n${dashUrl}\n\n— PROCHECK`;
     const html = emailLayout({
       appUrl: this.appUrl,
       preheader: `Tu constancia de ${args.courseTitle} vence en ${args.daysLeft} día${args.daysLeft === 1 ? '' : 's'}.`,
@@ -270,7 +270,7 @@ export class MailService implements OnModuleInit {
       `¡Felicidades! Has aprobado el curso "${args.courseTitle}".\n\n` +
       `Tu certificado está adjunto en PDF.\n` +
       `Código de verificación: ${args.code}\n` +
-      `Cualquiera puede verificar su autenticidad en: ${verifyUrl}\n\n— PROCHEECK`;
+      `Cualquiera puede verificar su autenticidad en: ${verifyUrl}\n\n— PROCHECK`;
     const html = emailLayout({
       appUrl: this.appUrl,
       preheader: `¡Felicidades! Aprobaste ${args.courseTitle}. Tu constancia DC-3 está adjunta.`,

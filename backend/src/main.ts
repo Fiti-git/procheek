@@ -83,7 +83,7 @@ async function bootstrap() {
 
   if (process.env.SWAGGER_ENABLED !== 'false') {
     const config = new DocumentBuilder()
-      .setTitle('PROCHEECK API')
+      .setTitle('PROCHECK API')
       .setDescription('Safety training & certification platform — NOM/STPS compliance')
       .setVersion('0.1')
       .addBearerAuth()
@@ -95,6 +95,6 @@ async function bootstrap() {
   const port = Number(process.env.PORT) || 4000;
   await app.listen(port);
   // eslint-disable-next-line no-console
-  console.log(`PROCHEECK API listening on http://localhost:${port}/api`);
+  console.log(`PROCHECK API listening on http://localhost:${port}/api`);
 }
 bootstrap();

@@ -148,7 +148,7 @@ export class UsersService {
     this.notifications.create({
       userId: user.id,
       kind: 'invite',
-      title: 'Bienvenido a PROCHEECK',
+      title: 'Bienvenido a PROCHECK',
       body: `Fuiste invitado${companyName ? ` a ${companyName}` : ''}. Cambia tu contraseña temporal al iniciar sesión.`,
       link: '/login',
     }).catch(() => undefined);
