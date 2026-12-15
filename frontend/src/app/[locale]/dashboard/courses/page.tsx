@@ -298,10 +298,7 @@ function MyCoursesPageInner() {
               key={c.id}
               className="bg-white border border-line rounded-xl overflow-hidden"
             >
-              <Link
-                href={`/courses/${c.code}`}
-                className="relative aspect-video overflow-hidden bg-ink-100 block img-vivid"
-              >
+              <div className="relative aspect-video overflow-hidden bg-ink-100 block img-vivid">
                 <CourseImage
                   src={c.imageUrl || imageForCourse(c.code)}
                   code={c.code}
@@ -314,14 +311,11 @@ function MyCoursesPageInner() {
                 <span className="absolute top-3 left-3 inline-flex items-center bg-white text-ink-900 border border-line rounded-md px-2 py-0.5 font-mono text-[11px] font-semibold uppercase">
                   {c.code}
                 </span>
-              </Link>
+              </div>
               <div className="p-4">
-                <Link
-                  href={`/courses/${c.code}`}
-                  className="font-display text-base font-semibold text-ink-900 tracking-tight line-clamp-2 mb-2 hover:text-coral-600"
-                >
-                  <h3 className="inline">{c.title}</h3>
-                </Link>
+                <h3 className="font-display text-base font-semibold text-ink-900 tracking-tight line-clamp-2 mb-2">
+                  {c.title}
+                </h3>
                 <div className="flex items-center gap-2 text-xs text-ink-500 mb-4">
                   <Clock className="h-3.5 w-3.5" /> {c.hours} h
                 </div>
