@@ -47,28 +47,32 @@ function emailLayout({ appUrl, preheader, heading, body }: LayoutArgs): string {
 </head>
 <body style="margin:0;padding:0;background:${BG};">
 <span style="display:none!important;visibility:hidden;opacity:0;height:0;width:0;overflow:hidden;mso-hide:all;">${preheader}</span>
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${BG};padding:24px 12px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${BG};padding:32px 12px;">
   <tr><td align="center">
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border:1px solid ${BORDER};border-radius:14px;overflow:hidden;">
-      <!-- Header -->
-      <tr><td style="background:#ffffff;padding:28px 32px 8px;text-align:center;border-bottom:3px solid ${ORANGE};">
-        <img src="${logoUrl}" width="150" alt="PROCHECK Solutions" style="display:inline-block;max-width:150px;height:auto;border:0;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;background:#ffffff;border-radius:16px;overflow:hidden;box-shadow:0 1px 3px rgba(15,23,37,0.08),0 8px 24px rgba(15,23,37,0.06);">
+      <!-- Header (logo only) -->
+      <tr><td style="background:${NAVY};padding:24px 32px;text-align:center;">
+        <img src="${logoUrl}" width="84" height="84" alt="PROCHECK Solutions" style="display:inline-block;border:0;background:#ffffff;border-radius:12px;padding:8px;">
       </td></tr>
+      <!-- Orange accent -->
+      <tr><td style="height:4px;background:${ORANGE};font-size:0;line-height:0;">&nbsp;</td></tr>
       <!-- Body -->
-      <tr><td style="padding:32px;">
-        <h1 style="margin:0 0 16px;font-family:'Segoe UI',system-ui,-apple-system,sans-serif;font-size:20px;line-height:1.3;color:${NAVY};font-weight:700;">${heading}</h1>
-        <div style="font-family:'Segoe UI',system-ui,-apple-system,sans-serif;font-size:15px;line-height:1.6;color:${INK};">
+      <tr><td style="padding:40px 40px 8px;">
+        <h1 style="margin:0 0 14px;font-family:'Segoe UI',system-ui,-apple-system,sans-serif;font-size:23px;line-height:1.25;color:${NAVY};font-weight:700;">${heading}</h1>
+        <div style="font-family:'Segoe UI',system-ui,-apple-system,sans-serif;font-size:15px;line-height:1.65;color:${INK};">
           ${body}
         </div>
       </td></tr>
+      <!-- spacer -->
+      <tr><td style="height:16px;font-size:0;line-height:0;">&nbsp;</td></tr>
       <!-- Footer -->
-      <tr><td style="padding:20px 32px 28px;border-top:1px solid ${BORDER};">
-        <p style="margin:0 0 4px;font-family:'Segoe UI',system-ui,-apple-system,sans-serif;font-size:13px;color:${NAVY};font-weight:600;">PROCHECK Solutions</p>
+      <tr><td style="padding:24px 40px 30px;background:${BG};border-top:1px solid ${BORDER};">
+        <p style="margin:0 0 3px;font-family:'Segoe UI',system-ui,-apple-system,sans-serif;font-size:13px;color:${NAVY};font-weight:700;">PROCHECK Solutions</p>
         <p style="margin:0;font-family:'Segoe UI',system-ui,-apple-system,sans-serif;font-size:12px;line-height:1.5;color:${MUTED};">
           Capacitación y cumplimiento STPS · Constancias DC-3<br>
           <a href="${appUrl}" style="color:${MUTED};text-decoration:underline;">procheck.mx</a>
         </p>
-        <p style="margin:12px 0 0;font-family:'Segoe UI',system-ui,-apple-system,sans-serif;font-size:11px;color:${MUTED};">
+        <p style="margin:16px 0 0;font-family:'Segoe UI',system-ui,-apple-system,sans-serif;font-size:11px;line-height:1.5;color:#A0A7B4;">
           Este es un correo automático, por favor no respondas a este mensaje.<br>
           © ${year} PROCHECK Solutions. Todos los derechos reservados.
         </p>
@@ -80,16 +84,18 @@ function emailLayout({ appUrl, preheader, heading, body }: LayoutArgs): string {
 </html>`;
 }
 
-// Bulletproof-ish primary button (navy, orange is reserved for accents).
+// Primary call-to-action button (orange on-brand, navy label for contrast).
 function emailButton(href: string, label: string): string {
-  return `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:8px 0 4px;"><tr><td style="border-radius:8px;background:${NAVY};">
-    <a href="${href}" style="display:inline-block;padding:12px 24px;font-family:'Segoe UI',system-ui,-apple-system,sans-serif;font-size:15px;font-weight:600;color:#ffffff;text-decoration:none;border-radius:8px;">${label}</a>
+  return `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:8px 0 4px;"><tr><td style="border-radius:10px;background:${ORANGE};box-shadow:0 2px 8px rgba(251,182,1,0.35);">
+    <a href="${href}" style="display:inline-block;padding:14px 30px;font-family:'Segoe UI',system-ui,-apple-system,sans-serif;font-size:15px;font-weight:700;color:${NAVY};text-decoration:none;border-radius:10px;">${label}&nbsp;&rarr;</a>
   </td></tr></table>`;
 }
 
-// Small muted "or paste this link" fallback under a button.
-function emailLinkFallback(href: string): string {
-  return `<p style="margin:16px 0 0;font-family:'Segoe UI',system-ui,-apple-system,sans-serif;font-size:12px;line-height:1.5;color:${MUTED};">O copia y pega este enlace en tu navegador:<br><a href="${href}" style="color:${NAVY};word-break:break-all;">${href}</a></p>`;
+// Soft grey info box shown under the button (e.g. expiry notice).
+function emailNote(innerHtml: string): string {
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:14px 0 0;background:${BG};border-radius:10px;"><tr>
+    <td style="padding:14px 18px;font-family:'Segoe UI',system-ui,-apple-system,sans-serif;font-size:13px;line-height:1.55;color:${MUTED};">${innerHtml}</td>
+  </tr></table>`;
 }
 
 @Injectable()
@@ -152,10 +158,9 @@ export class MailService implements OnModuleInit {
       preheader: 'Restablece tu contraseña de PROCHECK. El enlace expira en 1 hora.',
       heading: 'Restablece tu contraseña',
       body: `
-        <p style="margin:0 0 16px;">Recibimos una solicitud para restablecer la contraseña de tu cuenta PROCHECK.</p>
+        <p style="margin:0 0 16px;">Recibimos una solicitud para restablecer la contraseña de tu cuenta PROCHECK. Haz clic en el botón para elegir una nueva.</p>
         ${emailButton(resetUrl, 'Restablecer contraseña')}
-        <p style="margin:16px 0 0;font-size:13px;color:${MUTED};">El enlace expira en <strong>1 hora</strong>. Si no solicitaste este correo, puedes ignorarlo: tu contraseña actual seguirá funcionando.</p>
-        ${emailLinkFallback(resetUrl)}
+        ${emailNote(`<span style="color:${NAVY};font-weight:600;">El enlace expira en 1 hora.</span><br>Si no solicitaste este correo, puedes ignorarlo: tu contraseña actual seguirá funcionando.`)}
       `,
     });
     await this.send({ to, subject, html, text });
@@ -174,8 +179,7 @@ export class MailService implements OnModuleInit {
       body: `
         <p style="margin:0 0 16px;">Gracias por registrarte. Confirma tu correo para activar tu cuenta y poder descargar tus constancias DC-3.</p>
         ${emailButton(verifyUrl, 'Verificar mi cuenta')}
-        <p style="margin:16px 0 0;font-size:13px;color:${MUTED};">El enlace expira en <strong>24 horas</strong>.</p>
-        ${emailLinkFallback(verifyUrl)}
+        ${emailNote(`<span style="color:${NAVY};font-weight:600;">El enlace expira en 24 horas.</span>`)}
       `,
     });
     await this.send({ to, subject, html, text });
