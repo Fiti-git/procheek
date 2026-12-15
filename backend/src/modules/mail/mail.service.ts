@@ -10,6 +10,88 @@ interface SendArgs {
   attachments?: Array<{ filename: string; content: Buffer }>;
 }
 
+// ---------------------------------------------------------------------------
+// Branded email template
+//
+// Shared, email-client-safe (table-based, inline styles) layout so every
+// PROCHECK email looks consistent and on-brand. Colors mirror the app:
+//   navy  #0F1E3D  (brand)   orange #FBB601 (accent)   ink #0F1725 (text)
+// The logo is served publicly from the frontend; email clients require an
+// absolute URL. Falls back gracefully if images are blocked (alt text).
+// ---------------------------------------------------------------------------
+const NAVY = '#0F1E3D';
+const ORANGE = '#FBB601';
+const INK = '#0F1725';
+const MUTED = '#6E7684';
+const BORDER = '#E4E6EA';
+const BG = '#F5F6F7';
+
+interface LayoutArgs {
+  appUrl: string;
+  preheader: string; // hidden inbox-preview snippet
+  heading: string;
+  // Inner body HTML (paragraphs, button, data blocks).
+  body: string;
+}
+
+function emailLayout({ appUrl, preheader, heading, body }: LayoutArgs): string {
+  const logoUrl = `${appUrl}/images/logo_bg_removed.png`;
+  const year = new Date().getFullYear();
+  return `<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light only">
+<title>PROCHECK</title>
+</head>
+<body style="margin:0;padding:0;background:${BG};">
+<span style="display:none!important;visibility:hidden;opacity:0;height:0;width:0;overflow:hidden;mso-hide:all;">${preheader}</span>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${BG};padding:24px 12px;">
+  <tr><td align="center">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border:1px solid ${BORDER};border-radius:14px;overflow:hidden;">
+      <!-- Header -->
+      <tr><td style="background:#ffffff;padding:28px 32px 8px;text-align:center;border-bottom:3px solid ${ORANGE};">
+        <img src="${logoUrl}" width="150" alt="PROCHECK Solutions" style="display:inline-block;max-width:150px;height:auto;border:0;">
+      </td></tr>
+      <!-- Body -->
+      <tr><td style="padding:32px;">
+        <h1 style="margin:0 0 16px;font-family:'Segoe UI',system-ui,-apple-system,sans-serif;font-size:20px;line-height:1.3;color:${NAVY};font-weight:700;">${heading}</h1>
+        <div style="font-family:'Segoe UI',system-ui,-apple-system,sans-serif;font-size:15px;line-height:1.6;color:${INK};">
+          ${body}
+        </div>
+      </td></tr>
+      <!-- Footer -->
+      <tr><td style="padding:20px 32px 28px;border-top:1px solid ${BORDER};">
+        <p style="margin:0 0 4px;font-family:'Segoe UI',system-ui,-apple-system,sans-serif;font-size:13px;color:${NAVY};font-weight:600;">PROCHECK Solutions</p>
+        <p style="margin:0;font-family:'Segoe UI',system-ui,-apple-system,sans-serif;font-size:12px;line-height:1.5;color:${MUTED};">
+          Capacitación y cumplimiento STPS · Constancias DC-3<br>
+          <a href="${appUrl}" style="color:${MUTED};text-decoration:underline;">procheck.mx</a>
+        </p>
+        <p style="margin:12px 0 0;font-family:'Segoe UI',system-ui,-apple-system,sans-serif;font-size:11px;color:${MUTED};">
+          Este es un correo automático, por favor no respondas a este mensaje.<br>
+          © ${year} PROCHECK Solutions. Todos los derechos reservados.
+        </p>
+      </td></tr>
+    </table>
+  </td></tr>
+</table>
+</body>
+</html>`;
+}
+
+// Bulletproof-ish primary button (navy, orange is reserved for accents).
+function emailButton(href: string, label: string): string {
+  return `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:8px 0 4px;"><tr><td style="border-radius:8px;background:${NAVY};">
+    <a href="${href}" style="display:inline-block;padding:12px 24px;font-family:'Segoe UI',system-ui,-apple-system,sans-serif;font-size:15px;font-weight:600;color:#ffffff;text-decoration:none;border-radius:8px;">${label}</a>
+  </td></tr></table>`;
+}
+
+// Small muted "or paste this link" fallback under a button.
+function emailLinkFallback(href: string): string {
+  return `<p style="margin:16px 0 0;font-family:'Segoe UI',system-ui,-apple-system,sans-serif;font-size:12px;line-height:1.5;color:${MUTED};">O copia y pega este enlace en tu navegador:<br><a href="${href}" style="color:${NAVY};word-break:break-all;">${href}</a></p>`;
+}
+
 @Injectable()
 export class MailService implements OnModuleInit {
   private readonly logger = new Logger(MailService.name);
@@ -65,18 +147,17 @@ export class MailService implements OnModuleInit {
       `Hola,\n\nRecibimos una solicitud para restablecer tu contraseña.\n\n` +
       `Abre este enlace para elegir una nueva (válido por 1 hora):\n\n${resetUrl}\n\n` +
       `Si no solicitaste este correo, ignóralo. Tu contraseña actual seguirá funcionando.\n\n— PROCHEECK`;
-    const html = `
-      <div style="font-family:system-ui,sans-serif;max-width:520px;margin:auto;color:#0f172a">
-        <h2 style="color:#1e3a8a">PROCHEECK</h2>
-        <p>Recibimos una solicitud para restablecer tu contraseña.</p>
-        <p>
-          <a href="${resetUrl}"
-             style="display:inline-block;padding:10px 16px;background:#1e3a8a;color:#fff;text-decoration:none;border-radius:6px">
-            Restablecer contraseña
-          </a>
-        </p>
-        <p style="font-size:12px;color:#64748b">El enlace expira en 1 hora. Si no solicitaste este correo, ignóralo.</p>
-      </div>`;
+    const html = emailLayout({
+      appUrl: this.appUrl,
+      preheader: 'Restablece tu contraseña de PROCHECK. El enlace expira en 1 hora.',
+      heading: 'Restablece tu contraseña',
+      body: `
+        <p style="margin:0 0 16px;">Recibimos una solicitud para restablecer la contraseña de tu cuenta PROCHECK.</p>
+        ${emailButton(resetUrl, 'Restablecer contraseña')}
+        <p style="margin:16px 0 0;font-size:13px;color:${MUTED};">El enlace expira en <strong>1 hora</strong>. Si no solicitaste este correo, puedes ignorarlo: tu contraseña actual seguirá funcionando.</p>
+        ${emailLinkFallback(resetUrl)}
+      `,
+    });
     await this.send({ to, subject, html, text });
   }
 
@@ -86,19 +167,17 @@ export class MailService implements OnModuleInit {
       `Hola ${name},\n\n¡Bienvenido a PROCHECK! Confirma tu correo para activar tu cuenta.\n\n` +
       `Abre este enlace (válido por 24 horas):\n\n${verifyUrl}\n\n` +
       `Al verificar tu cuenta podrás descargar tus certificados DC-3.\n\n— PROCHECK`;
-    const html = `
-      <div style="font-family:system-ui,sans-serif;max-width:520px;margin:auto;color:#0f172a">
-        <h2 style="color:#1e3a8a">PROCHECK</h2>
-        <p>Hola ${name}, ¡bienvenido a PROCHECK!</p>
-        <p>Confirma tu correo para activar tu cuenta y poder descargar tus certificados DC-3.</p>
-        <p>
-          <a href="${verifyUrl}"
-             style="display:inline-block;padding:10px 16px;background:#1e3a8a;color:#fff;text-decoration:none;border-radius:6px">
-            Verificar mi cuenta
-          </a>
-        </p>
-        <p style="font-size:12px;color:#64748b">El enlace expira en 24 horas.</p>
-      </div>`;
+    const html = emailLayout({
+      appUrl: this.appUrl,
+      preheader: 'Confirma tu correo para activar tu cuenta PROCHECK y descargar tus constancias DC-3.',
+      heading: `¡Bienvenido a PROCHECK, ${name}!`,
+      body: `
+        <p style="margin:0 0 16px;">Gracias por registrarte. Confirma tu correo para activar tu cuenta y poder descargar tus constancias DC-3.</p>
+        ${emailButton(verifyUrl, 'Verificar mi cuenta')}
+        <p style="margin:16px 0 0;font-size:13px;color:${MUTED};">El enlace expira en <strong>24 horas</strong>.</p>
+        ${emailLinkFallback(verifyUrl)}
+      `,
+    });
     await this.send({ to, subject, html, text });
   }
 
@@ -119,25 +198,22 @@ export class MailService implements OnModuleInit {
       `Contraseña temporal: ${args.tempPassword}\n\n` +
       `Inicia sesión aquí: ${loginUrl}\n\n` +
       `Por seguridad, se te pedirá cambiar tu contraseña al ingresar por primera vez.\n\n— PROCHEECK`;
-    const html = `
-      <div style="font-family:system-ui,sans-serif;max-width:520px;margin:auto;color:#0f172a">
-        <h2 style="color:#1e3a8a">PROCHEECK</h2>
-        <p>Hola <strong>${args.firstName}</strong>,</p>
-        <p>${args.invitedByName ? `${args.invitedByName} te ha` : 'Te hemos'} invitado a PROCHEECK${args.companyName ? ` en <strong>${args.companyName}</strong>` : ''}.</p>
-        <div style="background:#f1f5f9;border-radius:8px;padding:16px;margin:16px 0;font-family:ui-monospace,monospace;font-size:14px">
-          <div><span style="color:#64748b">Correo:</span> ${args.to}</div>
-          <div><span style="color:#64748b">Contraseña temporal:</span> <strong>${args.tempPassword}</strong></div>
-        </div>
-        <p>
-          <a href="${loginUrl}"
-             style="display:inline-block;padding:10px 16px;background:#1e3a8a;color:#fff;text-decoration:none;border-radius:6px">
-            Iniciar sesión
-          </a>
-        </p>
-        <p style="font-size:12px;color:#64748b">
-          Por seguridad se te pedirá cambiar la contraseña al ingresar por primera vez.
-        </p>
-      </div>`;
+    const html = emailLayout({
+      appUrl: this.appUrl,
+      preheader: 'Tu cuenta PROCHECK está lista. Inicia sesión con tu contraseña temporal.',
+      heading: `Hola ${args.firstName}, tu cuenta está lista`,
+      body: `
+        <p style="margin:0 0 16px;">${args.invitedByName ? `${args.invitedByName} te ha` : 'Te hemos'} invitado a PROCHECK${args.companyName ? ` en <strong>${args.companyName}</strong>` : ''}. Usa estos datos para iniciar sesión:</p>
+        <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="background:${BG};border:1px solid ${BORDER};border-radius:8px;margin:0 0 20px;">
+          <tr><td style="padding:14px 16px;font-family:ui-monospace,'SF Mono',monospace;font-size:14px;color:${INK};">
+            <div style="margin-bottom:6px;"><span style="color:${MUTED};">Correo:</span> ${args.to}</div>
+            <div><span style="color:${MUTED};">Contraseña temporal:</span> <strong>${args.tempPassword}</strong></div>
+          </td></tr>
+        </table>
+        ${emailButton(loginUrl, 'Iniciar sesión')}
+        <p style="margin:16px 0 0;font-size:13px;color:${MUTED};">Por seguridad, se te pedirá cambiar tu contraseña al ingresar por primera vez.</p>
+      `,
+    });
     await this.send({ to: args.to, subject, html, text });
   }
 
@@ -157,23 +233,22 @@ export class MailService implements OnModuleInit {
       `Tu certificado del curso "${args.courseTitle}" (${args.code}) vence el ${expiresStr} ` +
       `(${args.daysLeft} día${args.daysLeft === 1 ? '' : 's'}).\n\n` +
       `Para mantener tu cumplimiento NOM/STPS, inicia la recertificación desde tu panel:\n${dashUrl}\n\n— PROCHEECK`;
-    const html = `
-      <div style="font-family:system-ui,sans-serif;max-width:520px;margin:auto;color:#0f172a">
-        <h2 style="color:#1e3a8a">PROCHEECK</h2>
-        <p>Hola <strong>${args.firstName}</strong>,</p>
-        <p>Tu certificado del curso <strong>${args.courseTitle}</strong> vence en <strong>${args.daysLeft} día${args.daysLeft === 1 ? '' : 's'}</strong> (${expiresStr}).</p>
-        <div style="background:#fef3c7;border-left:4px solid #f59e0b;padding:12px 16px;margin:16px 0;border-radius:4px">
-          <div style="color:#64748b;font-size:12px;text-transform:uppercase;letter-spacing:0.08em">Código</div>
-          <div style="font-family:ui-monospace,monospace;font-size:16px;margin-top:4px"><strong>${args.code}</strong></div>
-        </div>
-        <p>Para mantener tu cumplimiento NOM/STPS, inicia la recertificación:</p>
-        <p>
-          <a href="${dashUrl}"
-             style="display:inline-block;padding:10px 16px;background:#1e3a8a;color:#fff;text-decoration:none;border-radius:6px">
-            Ir a mis certificados
-          </a>
-        </p>
-      </div>`;
+    const html = emailLayout({
+      appUrl: this.appUrl,
+      preheader: `Tu constancia de ${args.courseTitle} vence en ${args.daysLeft} día${args.daysLeft === 1 ? '' : 's'}.`,
+      heading: `Tu constancia vence pronto`,
+      body: `
+        <p style="margin:0 0 16px;">Hola <strong>${args.firstName}</strong>, tu constancia del curso <strong>${args.courseTitle}</strong> vence en <strong>${args.daysLeft} día${args.daysLeft === 1 ? '' : 's'}</strong> (${expiresStr}).</p>
+        <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="background:#FFF9E5;border-left:4px solid ${ORANGE};border-radius:6px;margin:0 0 20px;">
+          <tr><td style="padding:12px 16px;">
+            <div style="font-family:'Segoe UI',system-ui,sans-serif;color:${MUTED};font-size:11px;text-transform:uppercase;letter-spacing:0.08em;">Código de la constancia</div>
+            <div style="font-family:ui-monospace,'SF Mono',monospace;font-size:16px;margin-top:4px;color:${INK};"><strong>${args.code}</strong></div>
+          </td></tr>
+        </table>
+        <p style="margin:0 0 4px;">Para mantener tu cumplimiento NOM/STPS, inicia la recertificación desde tu panel:</p>
+        ${emailButton(dashUrl, 'Ir a mis certificados')}
+      `,
+    });
     await this.send({ to: args.to, subject, html, text });
   }
 
@@ -192,23 +267,22 @@ export class MailService implements OnModuleInit {
       `Tu certificado está adjunto en PDF.\n` +
       `Código de verificación: ${args.code}\n` +
       `Cualquiera puede verificar su autenticidad en: ${verifyUrl}\n\n— PROCHEECK`;
-    const html = `
-      <div style="font-family:system-ui,sans-serif;max-width:520px;margin:auto;color:#0f172a">
-        <h2 style="color:#1e3a8a">PROCHEECK</h2>
-        <p>Hola <strong>${args.firstName}</strong>,</p>
-        <p>¡Felicidades! Has aprobado el curso <strong>${args.courseTitle}</strong>.</p>
-        <p>Tu certificado está adjunto a este correo en formato PDF.</p>
-        <div style="background:#f1f5f9;border-radius:8px;padding:16px;margin:16px 0">
-          <div style="color:#64748b;font-size:12px;text-transform:uppercase;letter-spacing:0.08em">Código de verificación</div>
-          <div style="font-family:ui-monospace,monospace;font-size:16px;margin-top:4px"><strong>${args.code}</strong></div>
-        </div>
-        <p>
-          <a href="${verifyUrl}"
-             style="display:inline-block;padding:10px 16px;background:#1e3a8a;color:#fff;text-decoration:none;border-radius:6px">
-            Verificar certificado
-          </a>
-        </p>
-      </div>`;
+    const html = emailLayout({
+      appUrl: this.appUrl,
+      preheader: `¡Felicidades! Aprobaste ${args.courseTitle}. Tu constancia DC-3 está adjunta.`,
+      heading: `¡Felicidades, ${args.firstName}! 🎉`,
+      body: `
+        <p style="margin:0 0 16px;">Has aprobado el curso <strong>${args.courseTitle}</strong>. Tu constancia DC-3 está <strong>adjunta a este correo</strong> en formato PDF.</p>
+        <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="background:${BG};border:1px solid ${BORDER};border-radius:8px;margin:0 0 20px;">
+          <tr><td style="padding:14px 16px;">
+            <div style="font-family:'Segoe UI',system-ui,sans-serif;color:${MUTED};font-size:11px;text-transform:uppercase;letter-spacing:0.08em;">Código de verificación</div>
+            <div style="font-family:ui-monospace,'SF Mono',monospace;font-size:16px;margin-top:4px;color:${INK};"><strong>${args.code}</strong></div>
+          </td></tr>
+        </table>
+        <p style="margin:0 0 4px;">Cualquier persona puede verificar su autenticidad en línea:</p>
+        ${emailButton(verifyUrl, 'Verificar constancia')}
+      `,
+    });
     await this.send({
       to: args.to,
       subject,
