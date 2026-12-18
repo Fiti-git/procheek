@@ -40,6 +40,17 @@ export class CertificatesController {
   async pdfByCode(@Param('code') code: string, @Res() res: Response) {
     const cert = await this.svc.findByCode(code);
     if (!cert) throw new NotFoundException('Certificate not found');
+
+    // BUG-007/BUG-022: a revoked certificate must not be downloadable. This is
+    // the route the public certificate-lookup page uses, so it needs the same
+    // guard as pdfByFolio and myCertPdf — without it the other three guards are
+    // moot, since this one needs no auth at all.
+    if (cert.revokedAt) {
+      throw new ForbiddenException(
+        'Este certificado fue revocado y ya no puede descargarse.',
+      );
+    }
+
     await this.stream(cert.id, res);
   }
 
