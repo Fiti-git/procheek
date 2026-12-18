@@ -28,10 +28,14 @@ export class UploadsService {
   }
 
   async save(file: Express.Multer.File, uploaderId: string): Promise<Upload> {
-    if (!file) throw new BadRequestException('No file');
-    if (file.size > MAX_BYTES) throw new BadRequestException('File too large');
+    if (!file) throw new BadRequestException('No se recibió ningún archivo. Selecciona un archivo e inténtalo de nuevo.');
+    if (file.size > MAX_BYTES) throw new BadRequestException('El archivo es demasiado grande. Sube un archivo más pequeño.');
     if (!ALLOWED.has(file.mimetype)) {
-      throw new BadRequestException(`Unsupported type: ${file.mimetype}`);
+      // eslint-disable-next-line no-console
+      console.warn('[UploadsService] rejected upload mimetype:', file.mimetype);
+      throw new BadRequestException(
+        'Ese tipo de archivo no está permitido. Sube un PDF o una imagen (PNG, JPG o WEBP).',
+      );
     }
     const id = randomUUID();
     const ext = extname(file.originalname) || '';
@@ -51,7 +55,7 @@ export class UploadsService {
 
   async findById(id: string): Promise<Upload> {
     const u = await this.repo.findOne({ where: { id } });
-    if (!u) throw new NotFoundException('Upload not found');
+    if (!u) throw new NotFoundException('No encontramos este archivo.');
     return u;
   }
 

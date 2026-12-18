@@ -9,11 +9,11 @@ export const LABEL_OFFSET = { dx: 20, dy: 40 };
 // Test users. Passwords are seeded by the backend for the demo tenant;
 // change to real production credentials when re-running against live.
 export const USERS = {
-  admin: { email: 'admin@procheeck.mx', password: 'ProCheck2026!' },
-  employee: { email: 'empleado@procheeck.mx', password: 'Employee2026!' },
-  trainer: { email: 'capacitador@procheeck.mx', password: 'Trainer2026!' },
-  vendedor: { email: 'vendedor@procheeck.mx', password: 'Vendor2026!' },
-  clientAdmin: { email: 'admin.cliente@procheeck.mx', password: 'ClientAdmin2026!' },
+  admin: { email: 'admin@procheeck.mx', password: 'Admin4966$Pro' },
+  employee: { email: 'empleado@procheeck.mx', password: 'Equipo7999$Pro' },
+  trainer: { email: 'capacitador@procheeck.mx', password: 'Capacita9739$Pro' },
+  vendedor: { email: 'vendedor@procheeck.mx', password: 'Ventas8613$Pro' },
+  clientAdmin: { email: 'admin.cliente@procheeck.mx', password: 'Empresa4191$Pro' },
 };
 
 // Color palette used by both capture callouts and the rendered manual.

@@ -12,11 +12,12 @@ import {
   Hash,
   BookOpen,
   BadgeCheck,
+  XCircle,
 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { Input } from "@/components/ui/Input";
 
-type CertStatus = "vigente" | "por-vencer" | "vencido";
+type CertStatus = "vigente" | "por-vencer" | "vencido" | "revocado";
 
 type CertView = {
   folio: string;
@@ -48,7 +49,10 @@ function fmtDate(iso: string | null) {
 }
 
 function computeStatus(expiresAt: string | null, revokedAt: string | null): CertStatus {
-  if (revokedAt) return "vencido";
+  // BUG-007/BUG-022: a revoked certificate is NOT merely expired — it was
+  // withdrawn. Showing "Vencido" misled verifiers into thinking it had simply
+  // lapsed and could be renewed.
+  if (revokedAt) return "revocado";
   if (!expiresAt) return "vigente";
   const now = Date.now();
   const exp = new Date(expiresAt).getTime();
@@ -147,6 +151,11 @@ export default function CertificateLookupPage() {
       label: "Vencido",
       className: "bg-red-50 text-red-700 border-red-200",
       badgeIcon: AlertTriangle,
+    },
+    revocado: {
+      label: "Revocado",
+      className: "bg-red-100 text-red-800 border-red-300",
+      badgeIcon: XCircle,
     },
   } as const;
 
@@ -350,12 +359,20 @@ export default function CertificateLookupPage() {
 
               {/* Actions */}
               <div className="px-6 md:px-8 py-5 border-t border-line bg-canvas-2 flex flex-wrap items-center gap-3">
-                <button
-                  onClick={onDownload}
-                  className="inline-flex items-center gap-2 h-10 px-4 rounded-lg bg-ink-900 hover:bg-ink-800 text-white font-medium text-sm transition-colors"
-                >
-                  <Download className="h-4 w-4" /> Descargar PDF DC-3
-                </button>
+                {/* BUG-007/BUG-022: a revoked DC-3 is void — no download. */}
+                {displayCert.estado === "revocado" ? (
+                  <p className="inline-flex items-center gap-2 text-sm text-red-700">
+                    <XCircle className="h-4 w-4" />
+                    Este certificado fue revocado y no puede descargarse.
+                  </p>
+                ) : (
+                  <button
+                    onClick={onDownload}
+                    className="inline-flex items-center gap-2 h-10 px-4 rounded-lg bg-ink-900 hover:bg-ink-800 text-white font-medium text-sm transition-colors"
+                  >
+                    <Download className="h-4 w-4" /> Descargar PDF DC-3
+                  </button>
+                )}
                 <button
                   onClick={onReset}
                   className="ml-auto text-sm font-semibold text-[#D99A00] hover:text-[#FBB601]"

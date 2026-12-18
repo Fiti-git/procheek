@@ -1,6 +1,6 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { IsNull, Repository } from 'typeorm';
+import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
+import { DataSource, IsNull, Repository } from 'typeorm';
 import { Company } from './company.entity';
 import { CreateCompanyDto } from './dto/create-company.dto';
 import { UpdateCompanyDto } from './dto/update-company.dto';
@@ -23,6 +23,7 @@ export class CompaniesService {
     @InjectRepository(User) private readonly users: Repository<User>,
     @InjectRepository(Enrollment) private readonly enrollments: Repository<Enrollment>,
     @InjectRepository(Certificate) private readonly certificates: Repository<Certificate>,
+    @InjectDataSource() private readonly ds: DataSource,
     private readonly audit: AuditService,
   ) {}
 
@@ -40,7 +41,7 @@ export class CompaniesService {
 
   private async loadActingUser(userId: string) {
     const user = await this.users.findOne({ where: { id: userId } });
-    if (!user) throw new ForbiddenException('User not found');
+    if (!user) throw new ForbiddenException('No pudimos verificar tu cuenta. Vuelve a iniciar sesión.');
     return user;
   }
 
@@ -49,23 +50,23 @@ export class CompaniesService {
     // Client Admin: may create subcontractors only, linked to their own company.
     if (actor.role === Role.PRINCIPAL_ADMIN) {
       if (dto.type === 'subcontractor' && !dto.parentCompanyId) {
-        throw new BadRequestException('Subcontractor requires parentCompanyId');
+        throw new BadRequestException('Para registrar un subcontratista debes indicar la empresa cliente a la que pertenece.');
       }
     } else if (actor.role === Role.CLIENT_ADMIN || actor.role === Role.CLIENT) {
       if (dto.type !== 'subcontractor') {
-        throw new ForbiddenException('Only Principal Admin can create client companies');
+        throw new ForbiddenException('Solo el administrador principal puede dar de alta empresas cliente.');
       }
       const acting = await this.loadActingUser(actor.userId);
-      if (!acting.companyId) throw new ForbiddenException('User has no company');
+      if (!acting.companyId) throw new ForbiddenException('Tu cuenta no está asociada a ninguna empresa. Contacta al administrador.');
       dto.parentCompanyId = acting.companyId;
     } else {
-      throw new ForbiddenException('Insufficient role');
+      throw new ForbiddenException('Tu rol no tiene permiso para realizar esta acción.');
     }
 
     if (dto.parentCompanyId) {
       const parent = await this.repo.findOne({ where: { id: dto.parentCompanyId } });
-      if (!parent) throw new BadRequestException('parentCompanyId not found');
-      if (parent.type !== 'client') throw new BadRequestException('Parent must be a client company');
+      if (!parent) throw new BadRequestException('No encontramos la empresa cliente seleccionada. Actualiza la página e inténtalo de nuevo.');
+      if (parent.type !== 'client') throw new BadRequestException('Un subcontratista solo puede asociarse a una empresa cliente.');
     }
 
     const entity = this.repo.create({ ...dto, status: 'active', isActive: true });
@@ -76,28 +77,90 @@ export class CompaniesService {
     return saved;
   }
 
+  /**
+   * Team roster. Returns compliance counters and real last activity inline so
+   * the Team screen renders from a single request instead of one compliance
+   * call per member (19 requests on the admin roster — BUG-023), and carries
+   * the company type so the "Empleados directos" / "Subcontratistas" tabs can
+   * actually filter (BUG-034).
+   */
   async myMembers(actor: RequestUser) {
     const acting = await this.loadActingUser(actor.userId);
-    // Principal admin sees every user across the platform; scoped admins/employees see own company only.
-    const where = actor.role === Role.PRINCIPAL_ADMIN
-      ? {}
-      : acting.companyId
-        ? { companyId: acting.companyId }
-        : null;
-    if (where === null) return [];
-    const members = await this.users.find({
-      where,
-      order: { createdAt: 'ASC' },
+    // Principal admin sees every user across the platform; scoped admins see
+    // their own company plus its subcontractor companies.
+    let scopeSql = '';
+    const params: unknown[] = [];
+    if (actor.role !== Role.PRINCIPAL_ADMIN) {
+      if (!acting.companyId) return [];
+      scopeSql = `WHERE (u.company_id = $1 OR co.parent_company_id = $1)`;
+      params.push(acting.companyId);
+    }
+
+    const rows = await this.ds.query(
+      `SELECT
+         u.id,
+         u.email,
+         u.first_name  AS first_name,
+         u.last_name   AS last_name,
+         u.role_code   AS role_code,
+         u.is_active   AS is_active,
+         u.created_at  AS created_at,
+         u.company_id  AS company_id,
+         co.legal_name AS company_name,
+         co.type       AS company_type,
+         (SELECT COUNT(*)::int FROM enrollments e WHERE e.user_id = u.id) AS courses_enrolled,
+         (SELECT COUNT(*)::int FROM enrollments e
+           WHERE e.user_id = u.id AND e.status = 'completed') AS courses_completed,
+         (SELECT COUNT(*)::int FROM certificates ct
+           WHERE ct.user_id = u.id AND ct.revoked_at IS NULL
+             AND (ct.expires_at IS NULL OR ct.expires_at > now())) AS certificates_active,
+         (SELECT COUNT(*)::int FROM certificates ct
+           WHERE ct.user_id = u.id
+             AND (ct.revoked_at IS NOT NULL
+                  OR (ct.expires_at IS NOT NULL AND ct.expires_at <= now()))) AS certificates_expired,
+         GREATEST(
+           u.last_login_at,
+           (SELECT MAX(e.enrolled_at) FROM enrollments e WHERE e.user_id = u.id),
+           (SELECT MAX(e.completed_at) FROM enrollments e WHERE e.user_id = u.id),
+           (SELECT MAX(ct.issued_at) FROM certificates ct WHERE ct.user_id = u.id),
+           (SELECT MAX(vw.updated_at) FROM video_watch vw
+              JOIN enrollments e ON e.id = vw.enrollment_id
+             WHERE e.user_id = u.id)
+         ) AS last_activity_at
+       FROM users u
+       LEFT JOIN companies co ON co.id = u.company_id
+       ${scopeSql}
+       ORDER BY u.created_at ASC`,
+      params,
+    );
+
+    return rows.map((r: any) => {
+      const enrolled: number = r.courses_enrolled ?? 0;
+      const completed: number = r.courses_completed ?? 0;
+      return {
+        id: r.id,
+        email: r.email,
+        firstName: r.first_name,
+        lastName: r.last_name,
+        roleCode: r.role_code,
+        isActive: r.is_active,
+        createdAt: r.created_at,
+        companyId: r.company_id ?? null,
+        companyName: r.company_name ?? null,
+        // 'client' = direct employee of the account, 'subcontractor' = external.
+        companyType: (r.company_type as string | null) ?? null,
+        lastActivityAt: r.last_activity_at ?? null,
+        compliance: {
+          coursesEnrolled: enrolled,
+          coursesCompleted: completed,
+          certificatesActive: r.certificates_active ?? 0,
+          certificatesExpired: r.certificates_expired ?? 0,
+          avgScore: null as number | null,
+          complianceRate:
+            enrolled > 0 ? Number((completed / enrolled).toFixed(4)) : null,
+        },
+      };
     });
-    return members.map((u) => ({
-      id: u.id,
-      email: u.email,
-      firstName: u.firstName,
-      lastName: u.lastName,
-      roleCode: u.role,
-      isActive: u.isActive,
-      createdAt: u.createdAt,
-    }));
   }
 
   /**
@@ -110,13 +173,13 @@ export class CompaniesService {
    */
   async memberCompliance(memberId: string, actor: RequestUser) {
     const target = await this.users.findOne({ where: { id: memberId } });
-    if (!target) throw new NotFoundException('Member not found');
+    if (!target) throw new NotFoundException('No encontramos a este integrante del equipo.');
 
     // Scope check.
     if (actor.role !== Role.PRINCIPAL_ADMIN) {
       const acting = await this.loadActingUser(actor.userId);
       if (!acting.companyId || acting.companyId !== target.companyId) {
-        throw new ForbiddenException('Cannot access this member');
+        throw new ForbiddenException('No tienes permiso para ver a este integrante.');
       }
     }
 
@@ -136,9 +199,13 @@ export class CompaniesService {
       else certificatesExpired++;
     }
 
+    // Compliance = completed courses / assigned courses. Previously this was
+    // activeCertificates / assignedCourses, which showed 20% for a member with
+    // 2 of 5 courses done (BUG-023) and never matched the "Tasa de
+    // cumplimiento" in Reports, which is completions/enrollments (BUG-021).
     const complianceRate =
       coursesEnrolled > 0
-        ? Number((certificatesActive / coursesEnrolled).toFixed(4))
+        ? Number((coursesCompleted / coursesEnrolled).toFixed(4))
         : null;
 
     return {
@@ -173,15 +240,15 @@ export class CompaniesService {
 
   async findOne(id: string, actor: RequestUser): Promise<Company> {
     const company = await this.repo.findOne({ where: { id } });
-    if (!company) throw new NotFoundException('Company not found');
+    if (!company) throw new NotFoundException('No encontramos esta empresa.');
     await this.assertReadable(company, actor);
     return company;
   }
 
   async listSubcontractors(clientId: string, actor: RequestUser): Promise<Company[]> {
     const client = await this.repo.findOne({ where: { id: clientId } });
-    if (!client) throw new NotFoundException('Company not found');
-    if (client.type !== 'client') throw new BadRequestException('Company is not a client');
+    if (!client) throw new NotFoundException('No encontramos esta empresa.');
+    if (client.type !== 'client') throw new BadRequestException('Esta empresa no es una empresa cliente.');
     await this.assertReadable(client, actor);
     return this.repo.find({
       where: { parentCompanyId: clientId },
@@ -191,7 +258,7 @@ export class CompaniesService {
 
   async update(id: string, dto: UpdateCompanyDto, actor: RequestUser): Promise<Company> {
     const company = await this.repo.findOne({ where: { id } });
-    if (!company) throw new NotFoundException('Company not found');
+    if (!company) throw new NotFoundException('No encontramos esta empresa.');
     await this.assertWritable(company, actor);
 
     Object.assign(company, dto);
@@ -202,10 +269,10 @@ export class CompaniesService {
 
   async remove(id: string, actor: RequestUser): Promise<{ id: string; deleted: true }> {
     if (actor.role !== Role.PRINCIPAL_ADMIN) {
-      throw new ForbiddenException('Only Principal Admin may delete companies');
+      throw new ForbiddenException('Solo el administrador principal puede eliminar empresas.');
     }
     const company = await this.repo.findOne({ where: { id } });
-    if (!company) throw new NotFoundException('Company not found');
+    if (!company) throw new NotFoundException('No encontramos esta empresa.');
     await this.repo.softRemove(company);
     this.auditFor('company.delete', id, actor, { legalName: company.legalName });
     return { id, deleted: true };
@@ -214,7 +281,7 @@ export class CompaniesService {
   private async assertReadable(company: Company, actor: RequestUser) {
     if (actor.role === Role.PRINCIPAL_ADMIN) return;
     const acting = await this.loadActingUser(actor.userId);
-    if (!acting.companyId) throw new ForbiddenException('User has no company');
+    if (!acting.companyId) throw new ForbiddenException('Tu cuenta no está asociada a ninguna empresa. Contacta al administrador.');
 
     // Own company always readable.
     if (company.id === acting.companyId) return;
@@ -226,13 +293,13 @@ export class CompaniesService {
     ) {
       return;
     }
-    throw new ForbiddenException('Cannot access this company');
+    throw new ForbiddenException('No tienes permiso para ver esta empresa.');
   }
 
   private async assertWritable(company: Company, actor: RequestUser) {
     if (actor.role === Role.PRINCIPAL_ADMIN) return;
     const acting = await this.loadActingUser(actor.userId);
-    if (!acting.companyId) throw new ForbiddenException('User has no company');
+    if (!acting.companyId) throw new ForbiddenException('Tu cuenta no está asociada a ninguna empresa. Contacta al administrador.');
 
     // Client Admin: own company OR its subcontractors.
     if (actor.role === Role.CLIENT_ADMIN) {
@@ -242,6 +309,6 @@ export class CompaniesService {
     // Client: own company only.
     if (actor.role === Role.CLIENT && company.id === acting.companyId) return;
 
-    throw new ForbiddenException('Cannot modify this company');
+    throw new ForbiddenException('No tienes permiso para modificar esta empresa.');
   }
 }

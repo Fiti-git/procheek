@@ -22,22 +22,37 @@ type EnrollmentRow = {
   courseId?: string;
   courseCode?: string;
   courseTitle?: string;
+  /** Canonical, per-user percentage from GET /enrollments/me. */
+  progressPct?: number;
+  /** Legacy alias the backend also emits; same value as progressPct. */
   progress?: number;
+  modulesCompleted?: number;
+  totalModules?: number;
+  isCompleted?: boolean;
   status?: string;
 };
 
-function readLocalProgress(courseId: string): number {
-  if (typeof window === "undefined") return 0;
-  try {
-    const raw = window.localStorage.getItem(
-      `procheck_progress_${courseId}`,
-    );
-    if (!raw) return 0;
-    const arr = JSON.parse(raw) as number[];
-    return Math.round((arr.length / 5) * 100);
-  } catch {
-    return 0;
-  }
+/**
+ * Progress shown here comes from the backend ONLY.
+ *
+ * It used to be `Math.max(localStorage[`procheck_progress_${courseId}`],
+ * backend)`. That key is scoped to the course, not to the signed-in user, so
+ * on a shared browser one user's locally-cached module list was rendered as
+ * the next user's progress — a cross-user data leak that showed a brand-new
+ * learner "Completado 100% · Aprobado" with a "Ver certificado" link
+ * (BUG-031), and disagreed with every backend-driven screen (BUG-018).
+ * The server already scopes progress per enrollment, so it is the only
+ * source of truth here.
+ */
+function progressOf(e: EnrollmentRow): number {
+  const pct = typeof e.progressPct === "number" ? e.progressPct : e.progress;
+  if (typeof pct !== "number" || Number.isNaN(pct)) return 0;
+  return Math.max(0, Math.min(100, Math.round(pct)));
+}
+
+function isCourseDone(e: EnrollmentRow): boolean {
+  if (typeof e.isCompleted === "boolean") return e.isCompleted;
+  return e.status === "completed" || progressOf(e) >= 100;
 }
 
 function MyCoursesPageInner() {
@@ -208,17 +223,18 @@ function MyCoursesPageInner() {
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-5">
             {mineList.map(({ enrollment, course }) => {
               if (!course) return null;
-              const localPct = readLocalProgress(course.id);
-              const backendPct =
-                typeof enrollment.progress === "number"
-                  ? enrollment.progress
-                  : 0;
-              const progress = Math.max(localPct, backendPct);
-              const isDone = progress >= 100;
+              const progress = progressOf(enrollment);
+              const isDone = isCourseDone(enrollment);
               return (
                 <Link
                   key={enrollment.id || course.id}
-                  href={`/dashboard/courses/${enrollment.id || course.id}`}
+                  // Link by COURSE id, never the enrollment id. The player page
+                  // resolves its `id` param against /courses/:id first, so an
+                  // enrollment id made every course open fire two doomed
+                  // requests (/courses/{enrollmentId} and
+                  // /courses/code/{enrollmentId}, both 404) before falling back
+                  // to /enrollments/me — BUG-032.
+                  href={`/dashboard/courses/${course.id}`}
                   className="bg-white border border-line rounded-xl overflow-hidden hover:border-line-strong transition-colors"
                 >
                   <div className="relative aspect-video overflow-hidden bg-ink-100">
@@ -259,11 +275,32 @@ function MyCoursesPageInner() {
                       </div>
                       <div className="text-xs text-ink-500">
                         Progreso {progress}% ·{" "}
-                        {isDone ? "Aprobado" : "En curso"}
+                        {isDone
+                          ? "Aprobado"
+                          : progress === 0
+                          ? "Sin comenzar"
+                          : "En curso"}
+                        {typeof enrollment.totalModules === "number" &&
+                          enrollment.totalModules > 0 &&
+                          !isDone && (
+                            <>
+                              {" · "}
+                              Módulo{" "}
+                              {Math.min(
+                                (enrollment.modulesCompleted ?? 0) + 1,
+                                enrollment.totalModules,
+                              )}{" "}
+                              de {enrollment.totalModules}
+                            </>
+                          )}
                       </div>
                       <div className="pt-2 inline-flex items-center gap-2 text-sm font-medium text-coral-600">
                         <PlayCircle className="h-4 w-4" />
-                        {isDone ? "Ver certificado" : "Continuar"}
+                        {isDone
+                          ? "Ver certificado"
+                          : progress === 0
+                          ? "Comenzar"
+                          : "Continuar"}
                       </div>
                     </div>
                   </div>

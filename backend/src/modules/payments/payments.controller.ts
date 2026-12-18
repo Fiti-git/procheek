@@ -123,7 +123,7 @@ export class PaymentsController {
   ) {
     const user = req.user as RequestUser;
     if (user.role !== Role.PRINCIPAL_ADMIN) {
-      throw new ForbiddenException('Admin only');
+      throw new ForbiddenException('Solo el personal administrativo puede realizar esta acción.');
     }
     return this.svc.simulateWebhook(id, dto.status);
   }

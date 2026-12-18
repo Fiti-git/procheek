@@ -18,6 +18,15 @@ import { apiGet, apiPost, apiDelete } from "@/lib/api";
 import { useToast } from "@/components/ui/Toast";
 import { RoleGate } from "@/components/RoleGate";
 
+type MemberCompliance = {
+  coursesEnrolled: number;
+  coursesCompleted: number;
+  certificatesActive: number;
+  certificatesExpired: number;
+  avgScore: number | null;
+  complianceRate: number | null;
+};
+
 type ApiMember = {
   id: string;
   email: string;
@@ -26,6 +35,12 @@ type ApiMember = {
   roleCode: string;
   isActive: boolean;
   createdAt: string;
+  companyId: string | null;
+  companyName: string | null;
+  /** 'client' = direct employee, 'subcontractor' = external company. */
+  companyType: string | null;
+  lastActivityAt: string | null;
+  compliance: MemberCompliance | null;
 };
 
 type Member = {
@@ -36,15 +51,8 @@ type Member = {
   roleCode: string;
   last: string;
   avatar: string;
-};
-
-type MemberCompliance = {
-  coursesEnrolled: number;
-  coursesCompleted: number;
-  certificatesActive: number;
-  certificatesExpired: number;
-  avgScore: number | null;
-  complianceRate: number | null;
+  isSubcontractor: boolean;
+  compliance: MemberCompliance | null;
 };
 
 type TeamInvite = {
@@ -87,17 +95,31 @@ const INVITE_ROLES: { value: string; label: string }[] = [
 
 const AVATARS = [IMG.avatar1, IMG.avatar2, IMG.avatar3];
 
-function formatCreatedAt(iso: string): string {
-  try {
-    const d = new Date(iso);
+/**
+ * Real last activity (last login, enrollment, completion, certificate or
+ * video progress). Falls back to the registration date only when the member
+ * has never done anything, and says so.
+ */
+function formatLastActivity(m: ApiMember): string {
+  const iso = m.lastActivityAt;
+  if (!iso) {
+    const d = new Date(m.createdAt);
     if (Number.isNaN(d.getTime())) return "—";
-    const dd = String(d.getDate()).padStart(2, "0");
-    const mm = String(d.getMonth() + 1).padStart(2, "0");
-    const yyyy = d.getFullYear();
-    return `Registrado: ${dd}/${mm}/${yyyy}`;
-  } catch {
-    return "—";
+    return `Sin actividad · registrado ${d.toLocaleDateString("es-MX", {
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+    })}`;
   }
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "—";
+  return d.toLocaleString("es-MX", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
 }
 
 function mapMember(m: ApiMember, idx: number): Member {
@@ -109,8 +131,13 @@ function mapMember(m: ApiMember, idx: number): Member {
     email: m.email,
     role: ROLE_LABELS[m.roleCode] || m.roleCode,
     roleCode: m.roleCode,
-    last: formatCreatedAt(m.createdAt),
+    last: formatLastActivity(m),
     avatar: AVATARS[idx % AVATARS.length],
+    // A member is a subcontractor when their company is a subcontractor
+    // company, or when they carry the subcontractor role directly.
+    isSubcontractor:
+      m.companyType === "subcontractor" || m.roleCode === "subcontractor",
+    compliance: m.compliance ?? null,
   };
 }
 
@@ -119,7 +146,6 @@ function TeamPageInner() {
   const [tab, setTab] = useState<"directos" | "subs">("directos");
   const [showInvite, setShowInvite] = useState(false);
   const [members, setMembers] = useState<Member[]>([]);
-  const [compliance, setCompliance] = useState<Record<string, MemberCompliance>>({});
   const [pendingInvites, setPendingInvites] = useState<number | null>(null);
   const [avgCompliance, setAvgCompliance] = useState<number | null>(null);
   const [recentAudit, setRecentAudit] = useState<AuditRow[]>([]);
@@ -137,36 +163,20 @@ function TeamPageInner() {
     setLoading(true);
     setLoadError(null);
     try {
+      // One request for the whole roster: compliance and last activity come
+      // inline, instead of an extra request per member.
       const data = await apiGet<ApiMember[]>("/companies/my/members");
       const mapped = (data || []).map(mapMember);
       setMembers(mapped);
 
-      // Kick off side loads in parallel — never fail the page on their errors.
-      const complianceP = Promise.all(
-        mapped.map(async (m) => {
-          try {
-            const c = await apiGet<MemberCompliance>(
-              `/companies/my/members/${m.id}/compliance`,
-            );
-            return [m.id, c] as const;
-          } catch {
-            return null;
-          }
-        }),
-      ).then((entries) => {
-        const map: Record<string, MemberCompliance> = {};
-        for (const e of entries) if (e) map[e[0]] = e[1];
-        setCompliance(map);
-        const rates = entries
-          .filter((e): e is readonly [string, MemberCompliance] => !!e)
-          .map(([, c]) => c.complianceRate)
-          .filter((v): v is number => v !== null);
-        setAvgCompliance(
-          rates.length > 0
-            ? Math.round((rates.reduce((s, v) => s + v, 0) / rates.length) * 100)
-            : null,
-        );
-      });
+      const rates = mapped
+        .map((m) => m.compliance?.complianceRate)
+        .filter((v): v is number => v !== null && v !== undefined);
+      setAvgCompliance(
+        rates.length > 0
+          ? Math.round((rates.reduce((s, v) => s + v, 0) / rates.length) * 100)
+          : null,
+      );
 
       const invitesP = apiGet<TeamInvite[]>("/users/me/team-invites")
         .then((rows) => setPendingInvites(rows?.length ?? 0))
@@ -177,7 +187,7 @@ function TeamPageInner() {
         .catch(() => setRecentAudit([]));
 
       // Fire and forget; page renders as soon as roster is in.
-      void Promise.all([complianceP, invitesP, auditP]);
+      void Promise.all([invitesP, auditP]);
     } catch (e) {
       const msg = e instanceof Error ? e.message : "Error al cargar el equipo";
       if (/403|forbidden/i.test(msg)) {
@@ -322,6 +332,11 @@ function TeamPageInner() {
   }
 
   const activos = members.length;
+  // BUG-034: the tabs were purely decorative — the table always rendered the
+  // full roster. Each tab now shows only its member type.
+  const visibleMembers = members.filter((m) =>
+    tab === "subs" ? m.isSubcontractor : !m.isSubcontractor,
+  );
 
   return (
     <div className="max-w-6xl mx-auto">
@@ -502,19 +517,23 @@ function TeamPageInner() {
                   </td>
                 </tr>
               )}
-              {!loading && !loadError && members.length === 0 && (
+              {!loading && !loadError && visibleMembers.length === 0 && (
                 <tr>
                   <td
                     colSpan={6}
                     className="text-center py-10 text-sm text-ink-500"
                   >
-                    Aún no hay miembros en tu equipo. Invita al primero.
+                    {members.length === 0
+                      ? "Aún no hay miembros en tu equipo. Invita al primero."
+                      : tab === "subs"
+                        ? "Aún no hay subcontratistas en tu equipo."
+                        : "Aún no hay empleados directos en tu equipo."}
                   </td>
                 </tr>
               )}
               {!loading &&
                 !loadError &&
-                members.map((m) => (
+                visibleMembers.map((m) => (
                   <tr
                     key={m.id}
                     className="border-t border-line hover:bg-canvas-2 transition-colors"
@@ -542,16 +561,13 @@ function TeamPageInner() {
                       <span className="badge-compliance">{m.role}</span>
                     </td>
                     <td className="px-5 py-3 font-mono text-xs text-ink-700">
-                      {compliance[m.id]
-                        ? `${compliance[m.id].coursesCompleted}/${compliance[m.id].coursesEnrolled}`
+                      {m.compliance
+                        ? `${m.compliance.coursesCompleted}/${m.compliance.coursesEnrolled}`
                         : "—"}
                     </td>
                     <td className="px-5 py-3 font-display text-lg font-semibold text-ink-900">
-                      {compliance[m.id]?.complianceRate !== undefined &&
-                      compliance[m.id]?.complianceRate !== null
-                        ? `${Math.round(
-                            (compliance[m.id].complianceRate as number) * 100,
-                          )}%`
+                      {m.compliance?.complianceRate != null
+                        ? `${Math.round(m.compliance.complianceRate * 100)}%`
                         : "—"}
                     </td>
                     <td className="px-5 py-3 text-ink-500">{m.last}</td>

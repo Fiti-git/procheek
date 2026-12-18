@@ -42,7 +42,15 @@ interface Spend {
   spentMxn: number;
   projectedUsd: number;
   projectedMxn: number;
-  breakdownUsd: { coach: number; generator: number; voice: number };
+  breakdownUsd: {
+    coach: number;
+    generator: number;
+    voice: number;
+    studyPlan: number;
+    nudge: number;
+    practice: number;
+    other: number;
+  };
 }
 
 interface UsageResponse {
@@ -57,6 +65,18 @@ interface UsageResponse {
   spend: Spend;
   recent: UsageRow[];
 }
+
+// Every spend bucket the backend reports, so the breakdown always reconciles
+// with the monthly total shown above it.
+const BREAKDOWN_LABELS: [keyof Spend["breakdownUsd"], string][] = [
+  ["coach", "Coach IA"],
+  ["generator", "Generador de lecciones"],
+  ["practice", "Exámenes de práctica"],
+  ["studyPlan", "Mi ruta (plan de estudio)"],
+  ["nudge", "Mensajes del tablero"],
+  ["voice", "Voz (narración)"],
+  ["other", "Otros"],
+];
 
 function Toggle({
   checked,
@@ -217,7 +237,7 @@ function AiSettingsInner() {
                 </span>
               </div>
               <div className="text-xs text-ink-500">
-                Gastado (≈ ${usage.spend.spentUsd} USD)
+                Gastado (≈ ${usage.spend.spentUsd.toFixed(4)} USD)
               </div>
             </div>
             <div>
@@ -228,22 +248,23 @@ function AiSettingsInner() {
                 </span>
               </div>
               <div className="text-xs text-ink-500">
-                Proyección del mes (≈ ${usage.spend.projectedUsd} USD)
+                Proyección del mes (≈ ${usage.spend.projectedUsd.toFixed(4)}{" "}
+                USD)
               </div>
             </div>
             <div className="col-span-2 flex items-end">
               <div className="w-full text-xs text-ink-500">
-                <div className="flex justify-between">
-                  <span>Coach</span>
-                  <span>${usage.spend.breakdownUsd.coach} USD</span>
-                </div>
-                <div className="flex justify-between">
-                  <span>Generador</span>
-                  <span>${usage.spend.breakdownUsd.generator} USD</span>
-                </div>
-                <div className="flex justify-between">
-                  <span>Voz</span>
-                  <span>${usage.spend.breakdownUsd.voice} USD</span>
+                {BREAKDOWN_LABELS.map(([key, label]) => (
+                  <div key={key} className="flex justify-between">
+                    <span>{label}</span>
+                    <span>
+                      ${usage.spend.breakdownUsd[key].toFixed(4)} USD
+                    </span>
+                  </div>
+                ))}
+                <div className="mt-1 flex justify-between border-t border-ink-100 pt-1 font-medium text-ink-700">
+                  <span>Total</span>
+                  <span>${usage.spend.spentUsd.toFixed(4)} USD</span>
                 </div>
               </div>
             </div>

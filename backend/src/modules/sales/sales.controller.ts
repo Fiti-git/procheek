@@ -24,6 +24,7 @@ import { UpdateDealDto } from './dto/update-deal.dto';
 import { UpdateCommissionDto } from './dto/update-commission.dto';
 import { UpdateVendorProfileDto } from './dto/update-vendor-profile.dto';
 import { PreviewCommissionDto } from './dto/preview-commission.dto';
+import { UpdateAppointmentDto } from '../training/dto/update-appointment.dto';
 
 @ApiTags('sales')
 @UseGuards(AuthGuard('jwt'), RolesGuard)
@@ -148,8 +149,11 @@ export class SalesController {
     return this.svc.getVendorProfile(userId, req.user as RequestUser);
   }
 
-  @ApiOperation({ summary: 'Update vendor profile (admin only)' })
-  @Roles(Role.PRINCIPAL_ADMIN)
+  @ApiOperation({
+    summary:
+      'Update vendor profile. Admin: all fields. Vendedor: own bio/specialties only.',
+  })
+  @Roles(Role.PRINCIPAL_ADMIN, Role.VENDEDOR)
   @Patch('vendor-profile/:userId')
   updateProfile(
     @Param('userId', new ParseUUIDPipe()) userId: string,
@@ -162,20 +166,34 @@ export class SalesController {
   // ============================================================
   // Dashboard
   // ============================================================
-  @ApiOperation({ summary: 'Vendedor KPI dashboard summary' })
+  @ApiOperation({
+    summary:
+      'Sales KPI summary. Vendedor: own numbers. Admin: all vendedores, or one via ?vendedor_id=',
+  })
   @Roles(Role.VENDEDOR, Role.PRINCIPAL_ADMIN)
   @Get('dashboard/summary')
-  dashboardSummary(@Req() req: any) {
-    return this.svc.dashboardSummary(req.user as RequestUser);
+  dashboardSummary(@Req() req: any, @Query('vendedor_id') vendedorId?: string) {
+    return this.svc.dashboardSummary(req.user as RequestUser, vendedorId);
   }
 
   // ============================================================
-  // Appointments (stub — real appointments module is separate)
+  // Appointments (sales-assigned only)
   // ============================================================
-  @ApiOperation({ summary: 'List sales appointments (own or all if admin)' })
+  @ApiOperation({ summary: 'List sales appointments (own, or all if admin)' })
   @Roles(Role.VENDEDOR, Role.PRINCIPAL_ADMIN)
   @Get('appointments')
-  appointments() {
-    return [];
+  appointments(@Req() req: any) {
+    return this.svc.listAppointments(req.user as RequestUser);
+  }
+
+  @ApiOperation({ summary: 'Update a sales appointment (confirm/cancel/complete)' })
+  @Roles(Role.VENDEDOR, Role.PRINCIPAL_ADMIN)
+  @Patch('appointments/:id')
+  updateAppointment(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() dto: UpdateAppointmentDto,
+    @Req() req: any,
+  ) {
+    return this.svc.updateAppointment(id, dto, req.user as RequestUser);
   }
 }

@@ -217,11 +217,11 @@ export class AuthService {
   }
 
   async resetPassword(token: string, newPassword: string) {
-    if (newPassword.length < 8) throw new BadRequestException('New password too short');
+    if (newPassword.length < 8) throw new BadRequestException('La nueva contraseña debe tener al menos 8 caracteres.');
     const tokenHash = this.hashToken(token);
     const record = await this.resets.findOne({ where: { tokenHash } });
     if (!record || record.usedAt || record.expiresAt < new Date()) {
-      throw new BadRequestException('Invalid or expired reset link');
+      throw new BadRequestException('El enlace para restablecer tu contraseña es inválido o ya expiró. Solicita uno nuevo.');
     }
     await this.users.setPassword(record.userId, await bcrypt.hash(newPassword, 10));
     record.usedAt = new Date();
@@ -301,10 +301,10 @@ export class AuthService {
 
   async login(email: string, password: string, meta: { userAgent?: string; ip?: string } = {}) {
     const user = await this.users.findByEmail(email);
-    if (!user || !user.isActive) throw new UnauthorizedException('Invalid credentials');
+    if (!user || !user.isActive) throw new UnauthorizedException('Correo o contraseña incorrectos.');
 
     const ok = await bcrypt.compare(password, user.passwordHash);
-    if (!ok) throw new UnauthorizedException('Invalid credentials');
+    if (!ok) throw new UnauthorizedException('Correo o contraseña incorrectos.');
 
     await this.users.touchLastLogin(user.id);
 
@@ -330,14 +330,14 @@ export class AuthService {
   }
 
   async refreshTokens(refreshToken: string, meta: { userAgent?: string; ip?: string } = {}) {
-    if (!refreshToken) throw new UnauthorizedException('Missing refresh token');
+    if (!refreshToken) throw new UnauthorizedException('Tu sesión expiró. Vuelve a iniciar sesión.');
     const tokenHash = this.hashToken(refreshToken);
     const record = await this.refresh.findOne({ where: { tokenHash } });
     if (!record || record.revokedAt || record.expiresAt < new Date()) {
-      throw new UnauthorizedException('Invalid refresh token');
+      throw new UnauthorizedException('Tu sesión expiró. Vuelve a iniciar sesión.');
     }
     const user = await this.users.findById(record.userId);
-    if (!user || !user.isActive) throw new UnauthorizedException('Invalid refresh token');
+    if (!user || !user.isActive) throw new UnauthorizedException('Tu sesión expiró. Vuelve a iniciar sesión.');
 
     // Rotate.
     const { token: newRefresh, row: newRow } = await this.issueRefreshToken(user.id, meta);
@@ -400,12 +400,12 @@ export class AuthService {
     currentExpSeconds?: number,
   ) {
     const user = await this.users.findById(userId);
-    if (!user) throw new UnauthorizedException('User not found');
+    if (!user) throw new UnauthorizedException('No pudimos verificar tu cuenta. Vuelve a iniciar sesión.');
     const ok = await bcrypt.compare(currentPassword, user.passwordHash);
-    if (!ok) throw new UnauthorizedException('Current password is incorrect');
-    if (newPassword.length < 8) throw new BadRequestException('New password must be at least 8 characters');
+    if (!ok) throw new UnauthorizedException('Tu contraseña actual es incorrecta.');
+    if (newPassword.length < 8) throw new BadRequestException('La nueva contraseña debe tener al menos 8 caracteres.');
     if (await bcrypt.compare(newPassword, user.passwordHash)) {
-      throw new BadRequestException('New password must be different from the current one');
+      throw new BadRequestException('La nueva contraseña debe ser distinta de la actual.');
     }
     await this.users.setPassword(userId, await bcrypt.hash(newPassword, 10));
 

@@ -7,6 +7,7 @@ import {
   IsOptional,
   IsString,
   Length,
+  Matches,
   Min,
 } from 'class-validator';
 import { Type } from 'class-transformer';
@@ -58,9 +59,17 @@ export class CreateDocumentDto {
   @IsString()
   thumbnailUrl?: string;
 
-  @ApiPropertyOptional()
+  /**
+   * Official NOM reference, e.g. NOM-030-STPS-2009. Validated so a mistyped
+   * year ("NOM-030-STPS-20090") cannot be saved from the admin form (BUG-028).
+   */
+  @ApiPropertyOptional({ example: 'NOM-030-STPS-2009' })
   @IsOptional()
   @IsString()
+  @Matches(/^NOM-\d{3}(-[A-Z]{2,6})?(-\d{4})?$/i, {
+    message:
+      'nomReference debe tener el formato NOM-030-STPS-2009 (3 dígitos y año de 4 dígitos)',
+  })
   nomReference?: string;
 
   @ApiPropertyOptional()

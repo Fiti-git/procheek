@@ -7,6 +7,7 @@ import {
   apiPost,
   apiPatch,
   apiDelete,
+  getCurrentUser,
 } from "@/lib/api";
 import { Input, Label } from "@/components/ui/Input";
 import { Modal } from "@/components/ui/Modal";
@@ -33,6 +34,14 @@ type Lead = {
   expectedAmount?: number;
 };
 
+type Vendor = {
+  id: string;
+  email: string;
+  firstName?: string;
+  lastName?: string;
+  role: string;
+};
+
 const PACKAGES = [
   { id: "basico", label: "Básico" },
   { id: "plus", label: "Plus" },
@@ -53,6 +62,7 @@ type FormState = {
   buyerName: string;
   package: string;
   amount: number;
+  vendedorId: string;
 };
 
 const EMPTY_FORM: FormState = {
@@ -60,12 +70,16 @@ const EMPTY_FORM: FormState = {
   buyerName: "",
   package: "basico",
   amount: 0,
+  vendedorId: "",
 };
 
 function DealsPageInner() {
   const { toast } = useToast();
+  const currentUser = useMemo(() => getCurrentUser(), []);
+  const isAdmin = currentUser?.role === "principal_admin";
   const [deals, setDeals] = useState<Deal[]>([]);
   const [leads, setLeads] = useState<Lead[]>([]);
+  const [vendors, setVendors] = useState<Vendor[]>([]);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
 
@@ -99,10 +113,24 @@ function DealsPageInner() {
     }
   }, []);
 
+  const loadVendors = useCallback(async () => {
+    if (!isAdmin) return;
+    try {
+      // Backend GET /users returns all users for principal_admin; filter to
+      // vendedor role client-side (no ?role= query param available).
+      const users = await apiGet<Vendor[]>("/users");
+      const list = Array.isArray(users) ? users : [];
+      setVendors(list.filter((u) => u.role === "vendedor"));
+    } catch (e) {
+      console.error("[deals] failed to load vendors:", (e as Error).message);
+    }
+  }, [isAdmin]);
+
   useEffect(() => {
     load();
     loadLeads();
-  }, [load, loadLeads]);
+    loadVendors();
+  }, [load, loadLeads, loadVendors]);
 
   const leadsById = useMemo(() => {
     const m: Record<string, Lead> = {};
@@ -124,6 +152,12 @@ function DealsPageInner() {
       toast({ title: "Monto inválido", variant: "error" });
       return;
     }
+    // Backend requires vendedorId when the actor is an admin (it auto-assigns
+    // for a vendedor). Without this the API returns 400 "vendedorId required".
+    if (isAdmin && !form.vendedorId) {
+      toast({ title: "Selecciona un vendedor", variant: "error" });
+      return;
+    }
     setSaving(true);
     try {
       const payload: Record<string, unknown> = {
@@ -132,6 +166,7 @@ function DealsPageInner() {
         amount: Number(form.amount),
       };
       if (form.leadId) payload.leadId = form.leadId;
+      if (isAdmin && form.vendedorId) payload.vendedorId = form.vendedorId;
       await apiPost("/sales/deals", payload);
       toast({ title: "Venta registrada", variant: "success" });
       setCreateOpen(false);
@@ -154,6 +189,7 @@ function DealsPageInner() {
       buyerName: d.buyerName,
       package: d.package,
       amount: Number(d.amount) || 0,
+      vendedorId: d.vendedorId || "",
     });
   };
 
@@ -322,6 +358,35 @@ function DealsPageInner() {
         size="md"
       >
         <div className="space-y-3">
+          {isAdmin && (
+            <div>
+              <Label>Vendedor asignado *</Label>
+              <select
+                value={form.vendedorId}
+                onChange={(e) =>
+                  setForm({ ...form, vendedorId: e.target.value })
+                }
+                className="w-full bg-white border border-line rounded-lg px-3.5 py-2.5 text-sm"
+              >
+                <option value="">— Selecciona un vendedor —</option>
+                {vendors.map((v) => {
+                  const name =
+                    [v.firstName, v.lastName].filter(Boolean).join(" ") ||
+                    v.email;
+                  return (
+                    <option key={v.id} value={v.id}>
+                      {name} ({v.email})
+                    </option>
+                  );
+                })}
+              </select>
+              {vendors.length === 0 && (
+                <p className="mt-1 text-xs text-ink-500">
+                  No hay vendedores registrados. Invita uno desde Equipo.
+                </p>
+              )}
+            </div>
+          )}
           <div>
             <Label>Prospecto (opcional)</Label>
             <select

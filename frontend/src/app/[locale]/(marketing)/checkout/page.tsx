@@ -7,7 +7,13 @@ import { Input, Label } from "@/components/ui/Input";
 import { imageForCourse } from "@/lib/images";
 import { CourseImage } from "@/components/CourseImage";
 import { useCart } from "@/lib/cart";
-import { apiGet, apiPost, getCurrentUser, type CurrentUser } from "@/lib/api";
+import {
+  apiGet,
+  apiPost,
+  getCurrentUser,
+  purgeLegacyProgressKeys,
+  type CurrentUser,
+} from "@/lib/api";
 import { useToast } from "@/components/ui/Toast";
 
 const methods = [
@@ -134,6 +140,9 @@ export default function CheckoutPage() {
               [s.user.firstName, s.user.lastName].filter(Boolean).join(" ") ||
               s.user.email,
           };
+          // New session on this browser — drop any course-scoped progress a
+          // previous user left behind (BUG-031).
+          purgeLegacyProgressKeys();
           window.localStorage.setItem("procheck_token", s.accessToken);
           window.localStorage.setItem("procheck_user", JSON.stringify(u));
         }

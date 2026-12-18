@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   Target,
@@ -10,17 +10,27 @@ import {
   CircleDollarSign,
   ArrowRight,
 } from "lucide-react";
-import { apiGet } from "@/lib/api";
+import { apiGet, getCurrentUser } from "@/lib/api";
 import KpiCard from "@/components/KpiCard";
 import { RoleGate } from "@/components/RoleGate";
 
 type Summary = {
+  scope?: "all" | "vendedor";
+  vendedor_id?: string | null;
   quota_mtd: number;
   sold_mtd: number;
   pipeline_value: number;
   active_leads: number;
   commission_pending: number;
   commission_paid_ytd: number;
+};
+
+type Vendor = {
+  id: string;
+  email: string;
+  firstName?: string;
+  lastName?: string;
+  role: string;
 };
 
 type Deal = {
@@ -41,15 +51,38 @@ function mx(n: number) {
 }
 
 function SalesDashboardPageInner() {
+  const currentUser = useMemo(() => getCurrentUser(), []);
+  const isAdmin = currentUser?.role === "principal_admin";
+
   const [summary, setSummary] = useState<Summary | null>(null);
   const [deals, setDeals] = useState<Deal[]>([]);
+  const [vendors, setVendors] = useState<Vendor[]>([]);
+  // "" = all sellers (admin default). The admin has no deals of their own,
+  // so the aggregate is the only number that means anything to them.
+  const [vendedorId, setVendedorId] = useState("");
   const [err, setErr] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isAdmin) return;
+    (async () => {
+      try {
+        // Backend GET /users returns all users for principal_admin.
+        // Filter client-side to vendedor role since there is no ?role= param.
+        const users = await apiGet<Vendor[]>("/users");
+        const list = Array.isArray(users) ? users : [];
+        setVendors(list.filter((u) => u.role === "vendedor"));
+      } catch (e) {
+        console.error("[sales] failed to load vendors:", (e as Error).message);
+      }
+    })();
+  }, [isAdmin]);
 
   useEffect(() => {
     (async () => {
       try {
+        const qs = isAdmin && vendedorId ? `?vendedor_id=${vendedorId}` : "";
         const [s, d] = await Promise.all([
-          apiGet<Summary>("/sales/dashboard/summary"),
+          apiGet<Summary>(`/sales/dashboard/summary${qs}`),
           apiGet<Deal[]>("/sales/deals"),
         ]);
         setSummary(s);
@@ -58,7 +91,7 @@ function SalesDashboardPageInner() {
         setErr((e as Error).message);
       }
     })();
-  }, []);
+  }, [isAdmin, vendedorId]);
 
   const pct =
     summary && summary.quota_mtd > 0
@@ -67,23 +100,53 @@ function SalesDashboardPageInner() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <p className="kicker mb-2">Panel de ventas</p>
-        <h1 className="font-display text-3xl md:text-4xl font-semibold text-ink-900 tracking-tight">
-          Buenas, aquí tu resumen.
-        </h1>
+      <div className="flex items-end justify-between flex-wrap gap-4">
+        <div>
+          <p className="kicker mb-2">Panel de ventas</p>
+          <h1 className="font-display text-3xl md:text-4xl font-semibold text-ink-900 tracking-tight">
+            {isAdmin ? "Resumen del equipo." : "Buenas, aquí tu resumen."}
+          </h1>
+        </div>
+        {isAdmin && (
+          <div>
+            <label
+              htmlFor="sales-vendedor-filter"
+              className="block text-xs uppercase tracking-widest text-ink-500 font-medium mb-1.5"
+            >
+              Vendedor
+            </label>
+            <select
+              id="sales-vendedor-filter"
+              value={vendedorId}
+              onChange={(e) => setVendedorId(e.target.value)}
+              className="bg-white border border-line rounded-lg px-3.5 py-2.5 text-sm text-ink-800 focus:outline-none focus:border-ink focus:ring-4 focus:ring-ink/10"
+            >
+              <option value="">Todo el equipo</option>
+              {vendors.map((v) => {
+                const name =
+                  [v.firstName, v.lastName].filter(Boolean).join(" ") || v.email;
+                return (
+                  <option key={v.id} value={v.id}>
+                    {name}
+                  </option>
+                );
+              })}
+            </select>
+          </div>
+        )}
       </div>
 
       {err && (
         <div className="card-enterprise p-4 text-sm text-ink-700">
-          No pudimos cargar el resumen ({err}). Inicia sesión con un vendedor
-          desde /login.
+          No pudimos cargar el resumen. {err}
         </div>
       )}
 
       <div className="grid md:grid-cols-3 gap-4">
         <KpiCard
-          label="Cuota mensual"
+          label={
+            summary?.scope === "all" ? "Cuota mensual del equipo" : "Cuota mensual"
+          }
           value={mx(summary?.quota_mtd ?? 0)}
           icon={Target}
           hint={`Vendido ${mx(summary?.sold_mtd ?? 0)}`}

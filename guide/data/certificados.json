@@ -1,7 +1,10 @@
 {
   "slug": "certificados",
   "title": "Certificados DC-3",
-  "roleAudience": "employee",
+  "roleAudience": [
+    "employee",
+    "clientAdmin"
+  ],
   "steps": [
     {
       "n": 1,
@@ -140,9 +143,9 @@
         {
           "letter": "a",
           "box": {
-            "x": 387,
-            "y": 704,
-            "w": 600,
+            "x": 355,
+            "y": 713,
+            "w": 32,
             "h": 32
           },
           "selector": "main [class*=\"badge\" i], main [class*=\"status\" i], main :text(\"Vigente\"), main :text(\"Vencido\")",
@@ -164,23 +167,10 @@
           "color": "#2563EB"
         },
         {
-          "letter": "c",
-          "box": {
-            "x": 482,
-            "y": 851,
-            "w": 155,
-            "h": 30
-          },
-          "selector": "main :text(\"PC-\"), main [class*=\"folio\" i]",
-          "labelEs": "Folio verificado",
-          "descEs": "Confirma el folio consultado contra el registro oficial.",
-          "color": "#FBB601"
-        },
-        {
           "letter": "d",
           "box": {
             "x": 363,
-            "y": 1153,
+            "y": 1173,
             "w": 208,
             "h": 52
           },

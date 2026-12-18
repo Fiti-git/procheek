@@ -18,15 +18,21 @@ const OUT_SCREENS = path.join(OUT_ROOT, 'screens');
 const OUT_LANDING = path.join(PUBLIC_DIR, 'userguide.html');
 
 // Explicit order — matches the client's mental model.
-const FLOW_ORDER = ['invitacion', 'login', 'recuperar', 'cursos', 'compra', 'certificados', 'verificar', 'biblioteca', 'cuenta', 'equipo', 'reportes', 'admin', 'trainer', 'vendedor'];
+const FLOW_ORDER = ['invitacion', 'login', 'recuperar', 'cursos', 'lecciones-interactivas', 'coach-ia', 'examen-practica', 'ruta-estudio', 'gamificacion', 'compra', 'certificados', 'certificado-cuenta-regresiva', 'verificar', 'biblioteca', 'cuenta', 'equipo', 'reportes', 'admin', 'trainer', 'vendedor'];
 
 const SECTION_ICONS = {
   invitacion: 'bi-envelope-open',
   login: 'bi-box-arrow-in-right',
   recuperar: 'bi-key',
   cursos: 'bi-mortarboard',
+  'lecciones-interactivas': 'bi-puzzle',
+  'coach-ia': 'bi-robot',
+  'examen-practica': 'bi-clipboard-check',
+  'ruta-estudio': 'bi-map',
+  gamificacion: 'bi-trophy',
   compra: 'bi-cart-check',
   certificados: 'bi-patch-check',
+  'certificado-cuenta-regresiva': 'bi-hourglass-split',
   verificar: 'bi-search',
   biblioteca: 'bi-book',
   cuenta: 'bi-person-gear',
@@ -47,7 +53,7 @@ const ROLES = [
     icon: 'bi-person-workspace',
     color: '#059669',
     includeAudiences: ['employee'],
-    flows: ['invitacion', 'login', 'recuperar', 'compra', 'cursos', 'certificados', 'verificar', 'biblioteca', 'cuenta'],
+    flows: ['invitacion', 'login', 'recuperar', 'compra', 'cursos', 'lecciones-interactivas', 'coach-ia', 'examen-practica', 'ruta-estudio', 'gamificacion', 'certificados', 'certificado-cuenta-regresiva', 'verificar', 'biblioteca', 'cuenta'],
   },
   {
     slug: 'admin-cliente',

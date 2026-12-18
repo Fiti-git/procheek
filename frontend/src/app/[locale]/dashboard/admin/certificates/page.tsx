@@ -19,6 +19,7 @@ import { Input, Label } from "@/components/ui/Input";
 import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
 import { RoleGate } from "@/components/RoleGate";
+import { cn } from "@/lib/cn";
 
 type Cert = {
   id: string;
@@ -388,6 +389,10 @@ function AdminCertificatesPageInner() {
 
       <RevokeModal
         cert={revoke}
+        // BUG-046: the admin must confirm against what they recognise — the
+        // DC-3 folio and the holder — not the internal verification code.
+        holder={revoke ? userName(users[revoke.userId]) : ""}
+        course={revoke ? courses[revoke.courseId]?.titleEs ?? "Sin dato" : ""}
         onClose={() => setRevoke(null)}
         onDone={() => {
           setRevoke(null);
@@ -591,28 +596,56 @@ function Row({
   );
 }
 
+/**
+ * Revoking is irreversible and voids a legally meaningful DC-3, so the dialog
+ * has to make it impossible to revoke the wrong one by accident (BUG-046):
+ *
+ *  - it identifies the certificate by the DC-3 folio the admin knows
+ *    (PCH-2026-000008) plus the holder and the course, not by the internal
+ *    verification code (PC-5742-…) nobody recognises;
+ *  - the reason is required, because it is written into the audit trail and
+ *    into the notification the holder receives. The backend enforces the same
+ *    rule, so a client that skips the form can't slip an empty one through.
+ */
+const MIN_REASON_LENGTH = 5;
+
 function RevokeModal({
   cert,
+  holder,
+  course,
   onClose,
   onDone,
 }: {
   cert: Cert | null;
+  holder: string;
+  course: string;
   onClose: () => void;
   onDone: () => void;
 }) {
   const { toast } = useToast();
   const [reason, setReason] = React.useState("");
+  const [touched, setTouched] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
 
   React.useEffect(() => {
-    if (cert) setReason("");
+    if (cert) {
+      setReason("");
+      setTouched(false);
+    }
   }, [cert]);
+
+  const trimmed = reason.trim();
+  const reasonValid = trimmed.length >= MIN_REASON_LENGTH;
 
   const submit = async () => {
     if (!cert) return;
+    if (!reasonValid) {
+      setTouched(true);
+      return;
+    }
     setSaving(true);
     try {
-      await apiPost(`/certificates/${cert.id}/revoke`, { reason });
+      await apiPost(`/certificates/${cert.id}/revoke`, { reason: trimmed });
       toast({ title: "Certificado revocado", variant: "success" });
       onDone();
     } catch (e: any) {
@@ -631,23 +664,54 @@ function RevokeModal({
       {cert && (
         <div className="space-y-4">
           <p className="text-sm text-ink-700">
-            Estás por revocar el folio{" "}
-            <span className="font-mono text-xs">{cert.code}</span>. Esta acción no
-            se puede deshacer.
+            Estás por revocar esta constancia DC-3. Esta acción no se puede
+            deshacer.
           </p>
+          <dl className="rounded-lg border border-line bg-canvas-2 px-4 py-3 text-sm space-y-1.5">
+            <div className="flex items-baseline justify-between gap-3">
+              <dt className="text-ink-500">Folio DC-3</dt>
+              <dd className="font-mono text-xs font-semibold text-ink-900">
+                {cert.dc3Folio || "Sin folio DC-3"}
+              </dd>
+            </div>
+            <div className="flex items-baseline justify-between gap-3">
+              <dt className="text-ink-500">Titular</dt>
+              <dd className="text-right font-medium text-ink-900">{holder}</dd>
+            </div>
+            <div className="flex items-baseline justify-between gap-3">
+              <dt className="text-ink-500">Curso</dt>
+              <dd className="text-right text-ink-900">{course}</dd>
+            </div>
+          </dl>
           <div>
-            <Label>Motivo</Label>
+            <Label>
+              Motivo <span className="text-danger">*</span>
+            </Label>
             <Input
               value={reason}
               onChange={(e) => setReason(e.target.value)}
+              onBlur={() => setTouched(true)}
+              required
+              aria-required="true"
+              aria-invalid={touched && !reasonValid}
               placeholder="Ej. curso no aprobado, error de emisión..."
             />
+            <p
+              className={cn(
+                "mt-1.5 text-xs",
+                touched && !reasonValid ? "text-danger" : "text-ink-500",
+              )}
+            >
+              {touched && !reasonValid
+                ? "Escribe el motivo de la revocación (mínimo 5 caracteres). El titular lo recibirá en su aviso."
+                : "El motivo queda registrado y se le informa al titular."}
+            </p>
           </div>
           <div className="flex justify-end gap-2">
             <Button variant="secondary" onClick={onClose} disabled={saving}>
               Cancelar
             </Button>
-            <Button onClick={submit} disabled={saving}>
+            <Button onClick={submit} disabled={saving || !reasonValid}>
               {saving ? "Revocando..." : "Confirmar revocación"}
             </Button>
           </div>

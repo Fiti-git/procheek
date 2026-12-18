@@ -16,7 +16,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
 
   async validate(payload: JwtPayload & { exp?: number }) {
     if (payload.jti && (await this.auth.isJtiBlocked(payload.jti))) {
-      throw new UnauthorizedException('Token revoked');
+      throw new UnauthorizedException('Tu sesión ya no es válida. Vuelve a iniciar sesión.');
     }
     return {
       userId: payload.sub,

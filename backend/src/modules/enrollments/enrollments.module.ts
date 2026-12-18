@@ -8,11 +8,13 @@ import { EnrollmentsController } from './enrollments.controller';
 import { User } from '../users/user.entity';
 import { Course } from '../courses/course.entity';
 import { CourseModule as CourseModuleEntity } from '../courses/course-module.entity';
+import { ModuleBlock } from '../courses/module-block.entity';
+import { BlockCompletion } from './block-completion.entity';
 import { CertificatesModule } from '../certificates/certificates.module';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([Enrollment, ModuleCompletion, VideoWatch, User, Course, CourseModuleEntity]),
+    TypeOrmModule.forFeature([Enrollment, ModuleCompletion, VideoWatch, User, Course, CourseModuleEntity, ModuleBlock, BlockCompletion]),
     CertificatesModule,
   ],
   controllers: [EnrollmentsController],

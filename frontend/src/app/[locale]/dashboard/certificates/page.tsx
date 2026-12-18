@@ -20,7 +20,7 @@ import { apiGet, apiPost, getCurrentUser } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { RoleGate } from "@/components/RoleGate";
 
-type StatusKey = "vigente" | "por-vencer" | "vencido";
+type StatusKey = "vigente" | "por-vencer" | "vencido" | "revocado";
 
 type ApiCertificate = {
   id: string;
@@ -51,16 +51,19 @@ const statusClass: Record<StatusKey, string> = {
   vigente: "badge-status-success",
   "por-vencer": "badge-status-warn",
   vencido: "badge-status-danger",
+  revocado: "badge-status-danger",
 };
 
 const statusLabels: Record<StatusKey, string> = {
   vigente: "Vigente",
   "por-vencer": "Por vencer",
   vencido: "Vencido",
+  revocado: "Revocado",
 };
 
 function computeStatus(expiresAt: string | null, revokedAt: string | null): StatusKey {
-  if (revokedAt) return "vencido";
+  // BUG-007/BUG-022: revoked is its own state, not "expired".
+  if (revokedAt) return "revocado";
   if (!expiresAt) return "vigente";
   const now = Date.now();
   const exp = new Date(expiresAt).getTime();
@@ -389,6 +392,7 @@ function CertificatesPageInner() {
               <option value="vigente">Vigente</option>
               <option value="por-vencer">Por vencer</option>
               <option value="vencido">Vencido</option>
+              <option value="revocado">Revocado</option>
             </select>
           </div>
           <div>

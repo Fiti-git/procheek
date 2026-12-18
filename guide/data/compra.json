@@ -33,7 +33,7 @@
             "x": 458,
             "y": 728,
             "w": 273,
-            "h": 497
+            "h": 445
           },
           "selector": "article, [class*=\"card\"]:has(img)",
           "labelEs": "Tarjeta de curso",
@@ -44,7 +44,7 @@
           "letter": "c",
           "box": {
             "x": 479,
-            "y": 1145,
+            "y": 1093,
             "w": 231,
             "h": 59
           },
@@ -67,7 +67,7 @@
             "x": 138,
             "y": 215,
             "w": 667,
-            "h": 156
+            "h": 108
           },
           "selector": "h1",
           "labelEs": "Título y precio",
@@ -119,28 +119,15 @@
         {
           "letter": "a",
           "box": {
-            "x": 850,
-            "y": 459,
-            "w": 460,
+            "x": 163,
+            "y": 574,
+            "w": 719,
             "h": 54
           },
           "selector": "input[type=\"email\"]",
           "labelEs": "Correo del comprador",
           "descEs": "Recibirás confirmación y accesos en este correo.",
           "color": "#2563EB"
-        },
-        {
-          "letter": "c",
-          "box": {
-            "x": 850,
-            "y": 517,
-            "w": 460,
-            "h": 59
-          },
-          "selector": "button[type=\"submit\"], button:has-text(\"Pagar\"), button:has-text(\"Continuar\")",
-          "labelEs": "Continuar al pago",
-          "descEs": "Va al procesador de pagos seguro.",
-          "color": "#DC2626"
         }
       ]
     },
@@ -179,7 +166,7 @@
         {
           "letter": "c",
           "box": {
-            "x": 415,
+            "x": 411,
             "y": 32,
             "w": 60,
             "h": 32

@@ -4,10 +4,11 @@ import AppointmentsList from "@/components/AppointmentsList";
 import { RoleGate } from "@/components/RoleGate";
 
 function SalesAppointmentsPageInner() {
-  // Brief specifies /training/appointments for this listing (scoped to current user).
+  // Sales-assigned appointments only. /training/appointments returns the
+  // capacitador agenda, which would mix the two profiles.
   return (
     <AppointmentsList
-      endpoint="/training/appointments"
+      endpoint="/sales/appointments"
       title="Mis citas."
       kicker="Citas"
     />

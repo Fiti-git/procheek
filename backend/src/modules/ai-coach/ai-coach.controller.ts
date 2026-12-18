@@ -16,6 +16,15 @@ import { AiCoachService } from './ai-coach.service';
 export class AiCoachController {
   constructor(private readonly svc: AiCoachService) {}
 
+  // Student-facing availability probe. The lesson UI calls this before
+  // showing the Coach, so an admin-disabled Coach (or an exhausted daily
+  // quota) is hidden instead of failing on the first message.
+  @Get('availability')
+  availability(@Req() req: any) {
+    const user = req.user as { userId: string };
+    return this.svc.availability(user.userId);
+  }
+
   @Get('modules/:id/history')
   history(@Param('id', new ParseUUIDPipe()) id: string, @Req() req: any) {
     const user = req.user as { userId: string };

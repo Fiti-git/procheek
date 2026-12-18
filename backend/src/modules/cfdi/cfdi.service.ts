@@ -22,11 +22,11 @@ export class CfdiService {
 
   private async loadInvoiceForActor(invoiceId: string, actor: CfdiRequestUser) {
     const invoice = await this.invoices.findOne({ where: { id: invoiceId } });
-    if (!invoice) throw new NotFoundException('Invoice not found');
+    if (!invoice) throw new NotFoundException('No encontramos esta factura.');
     const payment = await this.payments.findOne({ where: { id: invoice.paymentId } });
-    if (!payment) throw new NotFoundException('Payment not found');
+    if (!payment) throw new NotFoundException('No encontramos el pago asociado a esta factura.');
     if (actor.role !== Role.PRINCIPAL_ADMIN && payment.userId !== actor.userId) {
-      throw new ForbiddenException('Not allowed');
+      throw new ForbiddenException('No tienes permiso para realizar esta acción.');
     }
     return { invoice, payment };
   }
@@ -34,7 +34,7 @@ export class CfdiService {
   async issue(invoiceId: string, actor: CfdiRequestUser) {
     const { invoice } = await this.loadInvoiceForActor(invoiceId, actor);
     if (invoice.cfdiUuid) {
-      throw new BadRequestException('Invoice already has a CFDI');
+      throw new BadRequestException('Esta factura ya tiene un CFDI emitido.');
     }
     const result = await this.provider.issueInvoice({
       invoiceId: invoice.id,
@@ -60,11 +60,11 @@ export class CfdiService {
 
   async cancel(invoiceId: string, reason: string, actor: CfdiRequestUser) {
     if (!reason || reason.trim().length < 3) {
-      throw new BadRequestException('Reason required');
+      throw new BadRequestException('Indica el motivo de la cancelación.');
     }
     const { invoice } = await this.loadInvoiceForActor(invoiceId, actor);
     if (!invoice.cfdiUuid) {
-      throw new BadRequestException('Invoice has no CFDI to cancel');
+      throw new BadRequestException('Esta factura no tiene un CFDI que se pueda cancelar.');
     }
     const result = await this.provider.cancelInvoice(invoice.cfdiUuid, reason);
 

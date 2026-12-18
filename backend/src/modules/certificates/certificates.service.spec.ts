@@ -9,6 +9,16 @@ function repo() {
     save: jest.fn().mockImplementation((v: any) => Promise.resolve({ id: 'cert-1', ...v })),
     create: jest.fn().mockImplementation((v: any) => v),
     delete: jest.fn(),
+    // nextDc3Folio() scans existing folios to derive the next counter value.
+    // Default to "no folios yet"; a test can override getRawMany to simulate
+    // existing certificates.
+    createQueryBuilder: jest.fn(() => ({
+      select: jest.fn().mockReturnThis(),
+      addSelect: jest.fn().mockReturnThis(),
+      where: jest.fn().mockReturnThis(),
+      groupBy: jest.fn().mockReturnThis(),
+      getRawMany: jest.fn().mockResolvedValue([]),
+    })),
   } as any;
 }
 
@@ -149,13 +159,19 @@ describe('CertificatesService.issueForEnrollment', () => {
     expect(res.expiresAt).toBeInstanceOf(Date);
   });
 
-  it('creates without expiresAt when course has no validity', async () => {
+  it('falls back to a 2-year validity when the course defines none', async () => {
+    // A DC-3 must carry an expiry for STPS purposes, so a course without an
+    // explicit validityMonths defaults to 24 months rather than never expiring.
     const { svc, cert, enroll, courses } = make();
     cert.findOne.mockResolvedValue(null);
     enroll.findOne.mockResolvedValue({ id: 'enr-1', userId: 'u-1', courseId: 'c-1', status: 'completed' });
     courses.findOne.mockResolvedValue({ id: 'c-1', validityMonths: null });
     const res: any = await svc.issueForEnrollment('enr-1');
-    expect(res.expiresAt).toBeNull();
+    expect(res.expiresAt).toBeInstanceOf(Date);
+    const months =
+      (res.expiresAt.getFullYear() - new Date().getFullYear()) * 12 +
+      (res.expiresAt.getMonth() - new Date().getMonth());
+    expect(months).toBe(24);
   });
 });
 
@@ -169,11 +185,20 @@ describe('CertificatesService.revoke', () => {
     expect(audit.record).toHaveBeenCalledWith(expect.objectContaining({ action: 'certificate.revoke' }));
   });
 
+  // The HTTP endpoint now rejects an empty reason (BUG-046); this only covers
+  // internal callers, and the fallback is Spanish because the holder sees it.
   it('uses default reason when empty', async () => {
     const { svc, cert } = make();
     cert.findOne.mockResolvedValue({ id: 'cert-1', userId: 'u-1', code: 'PC-X', revokedAt: null });
     const res: any = await svc.revoke('cert-1', '', adminActor);
-    expect(res.revokedReason).toBe('Revoked by administrator');
+    expect(res.revokedReason).toBe('Revocada por el administrador');
+  });
+
+  it('trims a whitespace-only reason down to the default', async () => {
+    const { svc, cert } = make();
+    cert.findOne.mockResolvedValue({ id: 'cert-1', userId: 'u-1', code: 'PC-X', revokedAt: null });
+    const res: any = await svc.revoke('cert-1', '   ', adminActor);
+    expect(res.revokedReason).toBe('Revocada por el administrador');
   });
 
   it('is idempotent when already revoked', async () => {
@@ -195,12 +220,13 @@ describe('CertificatesService.lookup', () => {
   it('returns holder and course info', async () => {
     const { svc, cert, users, courses } = make();
     cert.findOne.mockResolvedValue({
-      id: 'c1', code: 'PC-X', userId: 'u-1', courseId: 'co-1',
+      id: 'c1', code: 'PC-AAAA-BBBB-CCCC', userId: 'u-1', courseId: 'co-1',
       issuedAt: new Date('2024-01-01'), expiresAt: null, revokedAt: null, dc3Folio: null,
     });
     users.findOne.mockResolvedValue({ id: 'u-1', firstName: 'H', lastName: 'X' });
     courses.findOne.mockResolvedValue({ id: 'co-1', titleEs: 'Curso', nomReference: 'NOM-1' });
-    const res = await svc.lookup('pc-x');
+    // BUG-045: public lookup resolves only well-formed, unguessable refs.
+    const res = await svc.lookup('pc-aaaa-bbbb-cccc');
     expect(res.holder).toBe('H X');
     expect(res.course).toBe('Curso');
     expect(res.nomReference).toBe('NOM-1');

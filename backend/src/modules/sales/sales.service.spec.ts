@@ -22,6 +22,7 @@ describe('SalesService.calculateCommission', () => {
       mockRepo(),
       mockRepo(),
       mockRepo(),
+      mockRepo(),
     );
   });
 
@@ -59,7 +60,11 @@ describe('SalesService.calculateCommission', () => {
     it('throws BadRequest for unknown package', () => {
       expect(() => svc.calculateCommission(rule as any, 1000, 'unknown')).toThrow(BadRequestException);
       expect(() => svc.calculateCommission(rule as any, 1000, 'unknown')).toThrow(
-        /No matching package tier for 'unknown'/,
+        /porcentaje definido para este paquete/,
+      );
+      // The message must not echo the package identifier back to the user.
+      expect(() => svc.calculateCommission(rule as any, 1000, 'unknown')).not.toThrow(
+        /unknown/,
       );
     });
 
@@ -118,6 +123,18 @@ describe('SalesService.calculateCommission', () => {
       const rule = { type: 'custom', expression: 'require("fs")' };
       expect(() => svc.calculateCommission(rule as any, 1000)).toThrow(BadRequestException);
     });
+
+    it('rejection message is Spanish guidance and never echoes the expression', () => {
+      // A syntactically legal-looking but broken formula reaches the evaluator,
+      // whose raw error must stay in the log and out of the response.
+      const rule = { type: 'custom', expression: 'amount * * 2' };
+      expect(() => svc.calculateCommission(rule as any, 1000)).toThrow(
+        /fórmula personalizada no es válida/,
+      );
+      expect(() => svc.calculateCommission(rule as any, 1000)).not.toThrow(
+        /Unexpected|SyntaxError|amount \* \* 2/,
+      );
+    });
   });
 
   describe('edge cases', () => {
@@ -152,9 +169,10 @@ function makeSales() {
   const leads = fullRepo();
   const deals = fullRepo();
   const commissions = fullRepo();
+  const appointments = fullRepo();
   const users = fullRepo();
-  const svc = new SalesService(profiles, leads, deals, commissions, users);
-  return { svc, profiles, leads, deals, commissions, users };
+  const svc = new SalesService(profiles, leads, deals, commissions, appointments, users);
+  return { svc, profiles, leads, deals, commissions, appointments, users };
 }
 
 const adminActor = { userId: 'admin-1', email: 'a@x.com', role: Role.PRINCIPAL_ADMIN };
@@ -260,12 +278,42 @@ describe('SalesService deals and commissions', () => {
     expect(commissions.save).toHaveBeenCalled();
   });
 
-  it('createDeal missing profile throws NotFound', async () => {
-    const { svc, profiles } = makeSales();
+  it('createDeal closes the linked lead as cerrado_ganado', async () => {
+    const { svc, profiles, deals, leads } = makeSales();
+    profiles.findOne.mockResolvedValue({
+      userId: 'v-1',
+      commissionRule: { type: 'flat', flat_pct: 10 },
+    });
+    deals.find.mockResolvedValue([]);
+    const lead = { id: 'l-1', status: 'nuevo', closedAt: null };
+    leads.findOne.mockResolvedValue(lead);
+    await svc.createDeal(
+      { buyerName: 'Buyer', package: 'basic', amount: 1000, leadId: 'l-1' } as any,
+      vendedorActor,
+    );
+    expect(lead.status).toBe('cerrado_ganado');
+    expect(leads.save).toHaveBeenCalledWith(lead);
+  });
+
+  it('createDeal with no vendor profile auto-creates a default (flat 10%)', async () => {
+    // ensureVendorProfile backfills a default profile instead of failing, so a
+    // vendedor provisioned without one can still register a deal.
+    const { svc, profiles, deals } = makeSales();
     profiles.findOne.mockResolvedValue(null);
-    await expect(
-      svc.createDeal({ buyerName: 'Buyer', package: 'basic', amount: 1000 } as any, vendedorActor),
-    ).rejects.toThrow(NotFoundException);
+    deals.find.mockResolvedValue([]);
+    const res: any = await svc.createDeal(
+      { buyerName: 'Buyer', package: 'basic', amount: 1000 } as any,
+      vendedorActor,
+    );
+    expect(profiles.save).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: 'v-1',
+        quotaMonthly: 0,
+        commissionRule: { type: 'flat', flat_pct: 10 },
+      }),
+    );
+    expect(res.commissionPct).toBe(10);
+    expect(res.commissionAmount).toBe(100);
   });
 
   it('listDeals admin returns all', async () => {
@@ -321,15 +369,34 @@ describe('SalesService vendor profiles and dashboard', () => {
     await expect(svc.getVendorProfile('other', vendedorActor)).rejects.toThrow(ForbiddenException);
   });
 
-  it('getVendorProfile not found throws NotFound', async () => {
+  it('getVendorProfile with no row auto-creates a default profile', async () => {
     const { svc, profiles } = makeSales();
     profiles.findOne.mockResolvedValue(null);
-    await expect(svc.getVendorProfile('v-1', adminActor)).rejects.toThrow(NotFoundException);
+    const res: any = await svc.getVendorProfile('v-1', adminActor);
+    expect(res.userId).toBe('v-1');
+    expect(res.commissionRule).toEqual({ type: 'flat', flat_pct: 10 });
+    expect(profiles.save).toHaveBeenCalled();
   });
 
-  it('updateVendorProfile non-admin is Forbidden', async () => {
+  it('updateVendorProfile for someone else is Forbidden', async () => {
     const { svc } = makeSales();
-    await expect(svc.updateVendorProfile('v-1', {} as any, vendedorActor)).rejects.toThrow(ForbiddenException);
+    await expect(svc.updateVendorProfile('other', {} as any, vendedorActor)).rejects.toThrow(ForbiddenException);
+  });
+
+  it('updateVendorProfile as self saves bio but ignores quota', async () => {
+    const { svc, profiles } = makeSales();
+    profiles.findOne.mockResolvedValue({
+      userId: 'v-1',
+      quotaMonthly: 1000,
+      commissionRule: { type: 'flat', flat_pct: 5 },
+    });
+    const res: any = await svc.updateVendorProfile(
+      'v-1',
+      { bio: 'Nueva bio', quotaMonthly: 99999 } as any,
+      vendedorActor,
+    );
+    expect(res.bio).toBe('Nueva bio');
+    expect(res.quotaMonthly).toBe(1000);
   });
 
   it('updateVendorProfile admin applies changes', async () => {
@@ -356,6 +423,24 @@ describe('SalesService vendor profiles and dashboard', () => {
     expect(res.quota_mtd).toBe(10000);
   });
 
+  it('dashboardSummary for admin aggregates every vendedor (no vendedorId filter)', async () => {
+    const { svc, profiles, deals, leads, commissions } = makeSales();
+    profiles.find.mockResolvedValue([{ quotaMonthly: 10000 }, { quotaMonthly: 5000 }]);
+    deals.find.mockResolvedValue([{ amount: 500 }]);
+    leads.find.mockResolvedValue([{ expectedAmount: 2000 }]);
+    commissions.find
+      .mockResolvedValueOnce([{ amount: 100 }])
+      .mockResolvedValueOnce([]);
+    const res = await svc.dashboardSummary(adminActor);
+    expect(res.scope).toBe('all');
+    expect(res.quota_mtd).toBe(15000);
+    expect(res.commission_pending).toBe(100);
+    // No vendedorId constraint in the where clauses.
+    expect(deals.find).toHaveBeenCalledWith({
+      where: expect.not.objectContaining({ vendedorId: expect.anything() }),
+    });
+  });
+
   it('dashboardSummary rejects employee role', async () => {
     const { svc } = makeSales();
     await expect(svc.dashboardSummary(employeeActor)).rejects.toThrow(ForbiddenException);
@@ -368,9 +453,19 @@ describe('SalesService vendor profiles and dashboard', () => {
     expect(res.userId).toBe('v-1');
   });
 
-  it('getMyVendorProfile missing throws NotFound', async () => {
+  it('getMyVendorProfile with no row returns a zeroed stub without persisting', async () => {
+    // Read path only: the UI needs something to render, but it must not create
+    // a profile row as a side effect of merely opening the page.
     const { svc, profiles } = makeSales();
     profiles.findOne.mockResolvedValue(null);
-    await expect(svc.getMyVendorProfile(vendedorActor)).rejects.toThrow(NotFoundException);
+    const res: any = await svc.getMyVendorProfile(vendedorActor);
+    expect(res).toEqual({
+      userId: 'v-1',
+      quotaMonthly: 0,
+      commissionRule: null,
+      bio: '',
+      specialties: [],
+    });
+    expect(profiles.save).not.toHaveBeenCalled();
   });
 });

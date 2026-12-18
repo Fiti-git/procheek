@@ -25,7 +25,18 @@ export class AdminIssueCertDto {
   expiresAt?: string;
 }
 
+/**
+ * Revoking voids a legally meaningful DC-3 and is irreversible, so the reason
+ * is REQUIRED (BUG-046): it is written to the audit trail and sent to the
+ * holder, and "Revoked by administrator" told nobody anything. Whitespace is
+ * trimmed first so a space bar can't stand in for a reason.
+ */
 export class RevokeCertDto {
-  @IsOptional() @IsString() @Length(1, 500)
-  reason?: string;
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString({ message: 'Indica el motivo de la revocación.' })
+  @Length(5, 500, {
+    message:
+      'El motivo de la revocación debe tener entre 5 y 500 caracteres.',
+  })
+  reason!: string;
 }

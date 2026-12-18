@@ -13,12 +13,24 @@ interface Enrollment {
   progressPct?: number;
   progress?: number;
   status?: string;
+  /** Real per-user completion counts from GET /enrollments/me. */
+  modulesCompleted?: number;
+  totalModules?: number;
+  isCompleted?: boolean;
+  /** ISO timestamp of the learner's most recent completion in this course. */
+  lastActivityAt?: string | null;
+}
+
+interface Completion {
+  moduleId: string;
 }
 
 interface ApiModule {
   id: string;
   position: number;
   titleEs: string;
+  /** Authored interactive blocks; 0 means there is nothing to study. */
+  blockCount?: number;
 }
 
 interface Target {
@@ -53,15 +65,36 @@ export function ResumeBanner() {
           ? (enrsRaw as { data: Enrollment[] }).data
           : [];
 
-        // In-progress = started but not finished. Prefer the one with the
-        // highest progress so "continue" lands on what they were last doing.
+        // In-progress = started but not finished. A course the learner has
+        // passed must never be offered to "continue" (BUG-033), so honour the
+        // server's isCompleted/status as well as the percentage.
+        //
+        // Order by RECENCY, not percentage. "Continúa donde te quedaste" means
+        // the course last studied; sorting by progress pointed at whichever
+        // course happened to be furthest along, so a learner who had just
+        // studied NOM-017 was sent back to NOM-001 (BUG-033). Percentage is
+        // only the tie-breaker when nothing has been studied yet.
         const inProgress = enrs
           .map((e) => ({
             e,
             pct: e.progressPct ?? e.progress ?? 0,
+            lastActivity: e.lastActivityAt
+              ? new Date(e.lastActivityAt).getTime()
+              : 0,
           }))
-          .filter(({ pct, e }) => pct < 100 && e.courseId)
-          .sort((a, b) => b.pct - a.pct);
+          .filter(
+            ({ pct, e }) =>
+              !!e.courseId &&
+              pct < 100 &&
+              e.isCompleted !== true &&
+              e.status !== "completed",
+          )
+          .sort((a, b) => {
+            if (a.lastActivity !== b.lastActivity) {
+              return b.lastActivity - a.lastActivity;
+            }
+            return b.pct - a.pct;
+          });
 
         if (inProgress.length === 0) {
           if (!cancelled) setLoading(false);
@@ -90,16 +123,49 @@ export function ResumeBanner() {
           return;
         }
 
-        // Derive how many modules are done from the stored percentage; the
-        // first module past that count is where they continue.
-        const pct = best.progressPct ?? best.progress ?? 0;
-        const doneCount = Math.floor((pct / 100) * sorted.length);
-        const nextModule = sorted[Math.min(doneCount, sorted.length - 1)];
+        // Only modules with authored blocks are worth resuming into: an empty
+        // one renders "esta lección aún no tiene contenido interactivo", a
+        // dead end. Every real course on production has an empty "Módulo 3".
+        const studiable = sorted.filter((m) => (m.blockCount ?? 0) > 0);
+        if (studiable.length === 0) {
+          if (!cancelled) setLoading(false);
+          return;
+        }
+
+        // Resume at the first module this user has NOT completed. Reading the
+        // actual completion rows (keyed by enrollment, so per user) instead of
+        // guessing from a percentage is what stops the banner pointing at
+        // "Module 1" of a course the learner is 80% through (BUG-033/BUG-018).
+        let nextModule = studiable[0];
+        let resolved = false;
+        try {
+          const comps = await apiGet<Completion[]>(
+            `/enrollments/${best.id}/completions`,
+          );
+          const doneIds = new Set(
+            (Array.isArray(comps) ? comps : []).map((c) => c.moduleId),
+          );
+          const firstPending = studiable.find((m) => !doneIds.has(m.id));
+          if (firstPending) {
+            nextModule = firstPending;
+            resolved = true;
+          }
+        } catch {
+          /* fall back to the percentage below */
+        }
+        if (!resolved) {
+          const pct = best.progressPct ?? best.progress ?? 0;
+          const doneCount =
+            typeof best.modulesCompleted === "number"
+              ? best.modulesCompleted
+              : Math.floor((pct / 100) * studiable.length);
+          nextModule = studiable[Math.min(doneCount, studiable.length - 1)];
+        }
         // Don't point resume at the final exam module.
+        const examId = sorted[sorted.length - 1].id;
         const resumeModule =
-          nextModule.position === sorted[sorted.length - 1].position &&
-          sorted.length > 1
-            ? sorted[sorted.length - 2]
+          nextModule.id === examId && studiable.length > 1
+            ? studiable[studiable.length - 2]
             : nextModule;
 
         if (!cancelled) {

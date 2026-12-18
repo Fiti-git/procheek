@@ -10,6 +10,7 @@ import {
   Info,
   LogOut,
 } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { apiGet, apiPatch, getCurrentUser, logoutAndRedirect } from "@/lib/api";
 import { cn } from "@/lib/cn";
 
@@ -54,6 +55,205 @@ function kindIcon(kind: string) {
   if (kind.includes("expiring") || kind.includes("revoked") || kind === "quiz_failed") return AlertCircle;
   if (kind === "invite" || kind === "enrolled") return BellRing;
   return Info;
+}
+
+type SearchHit = {
+  type: "course" | "certificate" | "member" | "document";
+  id: string;
+  title: string;
+  subtitle: string | null;
+  href: string;
+};
+
+type SearchResults = {
+  query: string;
+  courses: SearchHit[];
+  certificates: SearchHit[];
+  members: SearchHit[];
+  documents: SearchHit[];
+  total: number;
+};
+
+const SEARCH_GROUPS: Array<{ key: keyof SearchResults; label: string }> = [
+  { key: "courses", label: "Cursos" },
+  { key: "certificates", label: "Certificados" },
+  { key: "members", label: "Equipo" },
+  { key: "documents", label: "Biblioteca" },
+];
+
+/**
+ * Global search in the top bar. Queries /search (courses, certificates, team
+ * members and library documents, scoped to the caller's role) after a short
+ * debounce and lets the user open a result. Previously the input was inert —
+ * typing and pressing Enter did nothing at all (BUG-027).
+ */
+function GlobalSearch() {
+  const router = useRouter();
+  const [q, setQ] = React.useState("");
+  const [results, setResults] = React.useState<SearchResults | null>(null);
+  const [loading, setLoading] = React.useState(false);
+  const [open, setOpen] = React.useState(false);
+  const [active, setActive] = React.useState(0);
+  const boxRef = React.useRef<HTMLDivElement | null>(null);
+
+  const flat = React.useMemo(() => {
+    if (!results) return [] as SearchHit[];
+    return SEARCH_GROUPS.flatMap(
+      (g) => (results[g.key] as SearchHit[] | undefined) ?? [],
+    );
+  }, [results]);
+
+  React.useEffect(() => {
+    const term = q.trim();
+    if (term.length < 2) {
+      setResults(null);
+      setLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setLoading(true);
+    const t = window.setTimeout(async () => {
+      try {
+        const data = await apiGet<SearchResults>(
+          `/search?q=${encodeURIComponent(term)}`,
+        );
+        if (!cancelled) {
+          setResults(data);
+          setActive(0);
+        }
+      } catch {
+        if (!cancelled) setResults(null);
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    }, 300);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(t);
+    };
+  }, [q]);
+
+  React.useEffect(() => {
+    if (!open) return;
+    const onClick = (e: MouseEvent) => {
+      if (boxRef.current && !boxRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    window.addEventListener("mousedown", onClick);
+    return () => window.removeEventListener("mousedown", onClick);
+  }, [open]);
+
+  const go = (hit: SearchHit) => {
+    setOpen(false);
+    setQ("");
+    setResults(null);
+    router.push(hit.href);
+  };
+
+  const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Escape") {
+      setOpen(false);
+      return;
+    }
+    if (flat.length === 0) return;
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      setActive((i) => (i + 1) % flat.length);
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      setActive((i) => (i - 1 + flat.length) % flat.length);
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      const hit = flat[active] ?? flat[0];
+      if (hit) go(hit);
+    }
+  };
+
+  const showPanel = open && q.trim().length >= 2;
+
+  return (
+    <div className="hidden md:flex flex-1 max-w-md" ref={boxRef}>
+      <div className="relative w-full">
+        <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-ink-400" />
+        <input
+          value={q}
+          onChange={(e) => {
+            setQ(e.target.value);
+            setOpen(true);
+          }}
+          onFocus={() => setOpen(true)}
+          onKeyDown={onKeyDown}
+          type="search"
+          role="combobox"
+          aria-expanded={showPanel}
+          aria-controls="global-search-results"
+          aria-label="Buscar en PROCHECK"
+          placeholder="Buscar cursos, certificados, equipo..."
+          className="w-full h-10 rounded-lg border border-line bg-white pl-9 pr-3 text-sm text-ink-800 placeholder:text-ink-400 focus:outline-none focus:border-ink focus:ring-4 focus:ring-ink/10 transition-colors"
+        />
+        {showPanel && (
+          <div
+            id="global-search-results"
+            role="listbox"
+            className="absolute left-0 right-0 top-full mt-2 max-h-96 overflow-y-auto rounded-xl border border-line bg-white shadow-xl z-40"
+          >
+            {loading && (
+              <div className="px-4 py-3 text-xs text-ink-500">Buscando…</div>
+            )}
+            {!loading && (!results || results.total === 0) && (
+              <div className="px-4 py-6 text-center">
+                <p className="text-sm text-ink-700 font-medium">Sin resultados</p>
+                <p className="mt-1 text-xs text-ink-500">
+                  No encontramos nada para «{q.trim()}».
+                </p>
+              </div>
+            )}
+            {!loading &&
+              results &&
+              results.total > 0 &&
+              SEARCH_GROUPS.map((g) => {
+                const hits = (results[g.key] as SearchHit[] | undefined) ?? [];
+                if (hits.length === 0) return null;
+                return (
+                  <div key={g.key}>
+                    <div className="px-4 pt-3 pb-1 text-[11px] uppercase tracking-widest text-ink-400 font-medium">
+                      {g.label}
+                    </div>
+                    {hits.map((hit) => {
+                      const idx = flat.indexOf(hit);
+                      return (
+                        <button
+                          type="button"
+                          key={`${hit.type}-${hit.id}`}
+                          role="option"
+                          aria-selected={idx === active}
+                          onMouseEnter={() => setActive(idx)}
+                          onClick={() => go(hit)}
+                          className={cn(
+                            "w-full px-4 py-2.5 text-left transition-colors",
+                            idx === active ? "bg-canvas-2" : "hover:bg-canvas-2",
+                          )}
+                        >
+                          <div className="truncate text-sm text-ink-900">
+                            {hit.title}
+                          </div>
+                          {hit.subtitle && (
+                            <div className="truncate text-xs text-ink-500">
+                              {hit.subtitle}
+                            </div>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                );
+              })}
+          </div>
+        )}
+      </div>
+    </div>
+  );
 }
 
 export function DashboardTopbar() {
@@ -159,15 +359,7 @@ export function DashboardTopbar() {
   return (
     <header className="sticky top-0 z-30 h-16 border-b border-line bg-canvas/85 backdrop-blur">
       <div className="flex h-full items-center gap-4 px-6">
-        <div className="hidden md:flex flex-1 max-w-md">
-          <div className="relative w-full">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-ink-400" />
-            <input
-              placeholder="Buscar cursos, certificados, equipo..."
-              className="w-full h-10 rounded-lg border border-line bg-white pl-9 pr-3 text-sm text-ink-800 placeholder:text-ink-400 focus:outline-none focus:border-ink focus:ring-4 focus:ring-ink/10 transition-colors"
-            />
-          </div>
-        </div>
+        <GlobalSearch />
 
         <div className="ml-auto flex items-center gap-3">
           <div className="relative" ref={panelRef}>

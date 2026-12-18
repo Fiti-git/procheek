@@ -85,7 +85,7 @@ export class PaymentsService {
     );
 
     if (!verified) {
-      throw new UnauthorizedException('Invalid webhook signature');
+      throw new UnauthorizedException('No pudimos validar la notificación de pago.');
     }
 
     const status = String(payload?.status || '').toLowerCase();
@@ -151,7 +151,7 @@ export class PaymentsService {
 
   async simulateWebhook(paymentId: string, statusOverride?: string) {
     const payment = await this.payments.findOne({ where: { id: paymentId } });
-    if (!payment) throw new NotFoundException('Payment not found');
+    if (!payment) throw new NotFoundException('No encontramos este pago.');
     const payload = {
       provider_ref: payment.providerRef ?? `sim-${payment.id}`,
       status: statusOverride ?? 'succeeded',
@@ -166,17 +166,22 @@ export class PaymentsService {
     const courseIds = dto.items.map((i) => i.courseId);
     const courses = await this.courses.find({ where: { id: In(courseIds) } });
     if (courses.length !== courseIds.length) {
-      throw new BadRequestException('One or more courses not found');
+      throw new BadRequestException('Uno o más cursos de tu carrito ya no están disponibles. Actualiza la página e inténtalo de nuevo.');
     }
     const unpublished = courses.find((c) => !c.isPublished);
-    if (unpublished) throw new BadRequestException(`Course ${unpublished.slug} is not available`);
+    if (unpublished) {
+      this.logger.warn(`checkout blocked: unpublished course ${unpublished.slug}`);
+      throw new BadRequestException(
+        'Uno de los cursos de tu carrito ya no está disponible. Quítalo e inténtalo de nuevo.',
+      );
+    }
 
     const acting = await this.users.findOne({ where: { id: actor.userId } });
-    if (!acting) throw new NotFoundException('User not found');
+    if (!acting) throw new NotFoundException('No pudimos verificar tu cuenta. Vuelve a iniciar sesión.');
 
     const enrollUserId = dto.enrollUserId ?? actor.userId;
     if (enrollUserId !== actor.userId && ![Role.PRINCIPAL_ADMIN, Role.CLIENT_ADMIN, Role.CLIENT].includes(actor.role)) {
-      throw new BadRequestException('Cannot enroll another user');
+      throw new BadRequestException('No puedes inscribir a otra persona desde aquí.');
     }
 
     // Build payment.
@@ -256,11 +261,11 @@ export class PaymentsService {
 
   async findInvoiceForUser(invoiceId: string, actor: RequestUser) {
     const invoice = await this.invoices.findOne({ where: { id: invoiceId } });
-    if (!invoice) throw new NotFoundException('Invoice not found');
+    if (!invoice) throw new NotFoundException('No encontramos esta factura.');
     const payment = await this.payments.findOne({ where: { id: invoice.paymentId } });
-    if (!payment) throw new NotFoundException('Payment not found');
+    if (!payment) throw new NotFoundException('No encontramos este pago.');
     if (payment.userId !== actor.userId && actor.role !== Role.PRINCIPAL_ADMIN) {
-      throw new NotFoundException('Invoice not found');
+      throw new NotFoundException('No encontramos esta factura.');
     }
     return { invoice, payment };
   }

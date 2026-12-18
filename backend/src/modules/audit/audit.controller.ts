@@ -28,7 +28,7 @@ export class AuditController {
     }
     // Full/global feed requires principal_admin — client_admin without scope is denied.
     if (req.user.role !== Role.PRINCIPAL_ADMIN) {
-      throw new ForbiddenException('scope=my-company required');
+      throw new ForbiddenException('Solo puedes consultar la bitácora de tu propia empresa.');
     }
     return this.svc.list({
       entityType,

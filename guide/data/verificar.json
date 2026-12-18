@@ -64,9 +64,9 @@
         {
           "letter": "a",
           "box": {
-            "x": 987,
+            "x": 990,
             "y": 708,
-            "w": 98,
+            "w": 95,
             "h": 42
           },
           "selector": "[class*=\"badge\"]:has-text(\"Vencido\"), [class*=\"badge\"]:has-text(\"Vigente\"), .rounded-full:has-text(\"VENCIDO\"), .rounded-full:has-text(\"VIGENTE\")",
@@ -91,7 +91,7 @@
           "letter": "c",
           "box": {
             "x": 363,
-            "y": 1153,
+            "y": 1173,
             "w": 208,
             "h": 52
           },

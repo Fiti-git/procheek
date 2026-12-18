@@ -76,7 +76,7 @@ const flow = {
       descEs: 'Al enviar un folio válido, la plataforma devuelve el estatus de la constancia, el titular, el folio y un enlace de descarga.',
       setup: async (page) => {
         try {
-          await page.fill('input[type="text"], input[placeholder*="folio" i], input[name*="folio" i]', 'PC-F627-FB66-6258');
+          await page.fill('input[type="text"], input[placeholder*="folio" i], input[name*="folio" i]', 'PCH-2026-000001');
           await page.locator('button[type="submit"], button:has-text("Buscar"), button:has-text("Verificar")').first().click({ timeout: 3000 });
           await page.waitForLoadState('networkidle', { timeout: 8000 });
         } catch {}

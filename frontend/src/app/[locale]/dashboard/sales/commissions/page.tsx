@@ -11,6 +11,21 @@ type Commission = {
   status: "pending" | "approved" | "paid" | "void";
   periodMonth: string;
   paidAt: string | null;
+  // Joined by the backend so the ledger shows the client, not an internal id.
+  deal?: {
+    id: string;
+    buyerName: string;
+    package: string;
+    amount: number;
+    closedAt: string | null;
+  } | null;
+};
+
+const PACKAGE_LABEL: Record<string, string> = {
+  basico: "Básico",
+  plus: "Plus",
+  enterprise: "Enterprise",
+  custom: "A medida",
 };
 
 function mx(n: number) {
@@ -74,7 +89,9 @@ function CommissionsPageInner() {
       </div>
 
       {err && (
-        <div className="card-enterprise p-4 text-sm text-ink-700">{err}</div>
+        <div className="card-enterprise p-4 text-sm text-ink-700">
+          No pudimos cargar tus comisiones. {err}
+        </div>
       )}
 
       <div className="flex flex-wrap items-center gap-3">
@@ -120,8 +137,18 @@ function CommissionsPageInner() {
             {filtered.map((c) => (
               <tr key={c.id} className="border-t border-line">
                 <td className="px-5 py-3 text-ink-900">{c.periodMonth}</td>
-                <td className="px-5 py-3 text-ink-700 field-mono text-xs">
-                  {c.dealId.slice(0, 8)}
+                <td className="px-5 py-3 text-ink-700">
+                  {c.deal ? (
+                    <>
+                      <div className="text-ink-900">{c.deal.buyerName}</div>
+                      <div className="text-xs text-ink-500 mt-0.5">
+                        {PACKAGE_LABEL[c.deal.package] || c.deal.package} ·{" "}
+                        {mx(c.deal.amount)}
+                      </div>
+                    </>
+                  ) : (
+                    <span className="text-ink-500 text-xs">Venta no disponible</span>
+                  )}
                 </td>
                 <td className="px-5 py-3 text-right field-mono text-ink-900">
                   {mx(c.amount)}

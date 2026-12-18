@@ -42,9 +42,16 @@ export class CertificatesService {
 
   /**
    * Generate the next DC-3 folio for the given year:
-   * `PCH-YYYY-NNNNNN` where NNNNNN is a zero-padded incrementing counter.
-   * Counter derives from the existing certificates whose folio starts with
-   * `PCH-YYYY-`, so it survives restarts and doesn't require a separate table.
+   * `PCH-YYYY-NNNNNN-XXXX` where NNNNNN is a zero-padded incrementing counter
+   * and XXXX is random. Counter derives from the existing certificates whose
+   * folio starts with `PCH-YYYY-`, so it survives restarts and doesn't require
+   * a separate table.
+   *
+   * BUG-045: the counter alone was enumerable — anyone could walk
+   * PCH-2026-000001, 000002, ... and pull up other people's DC-3. The STPS
+   * expects a sequential folio on the document, so the counter stays, but the
+   * random suffix makes the full folio unguessable. Lookup of older,
+   * suffix-less folios still works (see findByFolio).
    */
   async nextDc3Folio(year: number = new Date().getFullYear()): Promise<string> {
     const prefix = `PCH-${year}-`;
@@ -55,12 +62,14 @@ export class CertificatesService {
       .getRawMany<{ folio: string }>();
     let maxN = 0;
     for (const r of rows) {
-      const suffix = (r.folio || '').slice(prefix.length);
+      // Count only the sequential part; ignore any random suffix.
+      const suffix = (r.folio || '').slice(prefix.length).split('-')[0];
       const n = parseInt(suffix, 10);
       if (!Number.isNaN(n) && n > maxN) maxN = n;
     }
     const next = maxN + 1;
-    return `${prefix}${String(next).padStart(6, '0')}`;
+    const rand = randomBytes(2).toString('hex').toUpperCase();
+    return `${prefix}${String(next).padStart(6, '0')}-${rand}`;
   }
 
   async issueForEnrollment(enrollmentId: string): Promise<Certificate> {
@@ -160,6 +169,14 @@ export class CertificatesService {
     return { ok: true, delivered: true, sentTo: recipient };
   }
 
+  /**
+   * Resolve a certificate from any internal identifier: UUID, verification
+   * code, or DC-3 folio. For INTERNAL/admin/owner use only — it accepts the
+   * sequential folio, which is guessable.
+   *
+   * BUG-045: do not call this from a public, unauthenticated route. Use
+   * findByPublicRef() there instead.
+   */
   async findByFolio(folio: string): Promise<Certificate | null> {
     const cleaned = folio.trim();
     // Try UUID first, then the PC-XXXX verification code, then DC-3 folio.
@@ -171,6 +188,38 @@ export class CertificatesService {
     if (byCode) return byCode;
     const byFolio = await this.repo.findOne({ where: { dc3Folio: cleaned } });
     return byFolio ?? null;
+  }
+
+  /**
+   * Resolve a certificate for PUBLIC verification.
+   *
+   * BUG-045: accepts only unguessable references — the random PC-XXXX-XXXX-XXXX
+   * verification code, or a folio that carries the random suffix added by
+   * nextDc3Folio(). A bare sequential folio (PCH-2026-000007) is refused, so
+   * the folio space can no longer be walked to harvest other people's data.
+   */
+  async findByPublicRef(ref: string): Promise<Certificate | null> {
+    const cleaned = ref.trim();
+    if (!cleaned) return null;
+
+    // Verification code: PC-XXXX-XXXX-XXXX (48 bits of entropy).
+    if (/^PC-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}$/i.test(cleaned)) {
+      return (
+        (await this.repo.findOne({ where: { code: cleaned.toUpperCase() } })) ??
+        null
+      );
+    }
+
+    // Folio WITH the random suffix: PCH-YYYY-NNNNNN-XXXX.
+    if (/^PCH-\d{4}-\d{6}-[0-9A-F]{4}$/i.test(cleaned)) {
+      return (
+        (await this.repo.findOne({ where: { dc3Folio: cleaned.toUpperCase() } })) ??
+        null
+      );
+    }
+
+    // Anything else (bare sequential folio, raw UUID) is not a public handle.
+    return null;
   }
 
   listMine(actor: RequestUser): Promise<Certificate[]> {
@@ -290,7 +339,10 @@ export class CertificatesService {
     if (!cert) throw new NotFoundException('Certificate not found');
     if (cert.revokedAt) return cert;
     cert.revokedAt = new Date();
-    cert.revokedReason = reason || 'Revoked by administrator';
+    // The HTTP DTO now requires a reason (BUG-046); this fallback only covers
+    // internal callers that pass none, and is Spanish because it is shown to
+    // the holder in their revocation notice.
+    cert.revokedReason = reason?.trim() || 'Revocada por el administrador';
     const saved = await this.repo.save(cert);
     this.audit.record({
       actorId: actor?.userId,
@@ -323,7 +375,8 @@ export class CertificatesService {
     nomReference: string | null;
     dc3Folio: string | null;
   }> {
-    const cert = await this.findByFolio(query);
+    // BUG-045: public verification resolves only unguessable references.
+    const cert = await this.findByPublicRef(query);
     if (!cert) throw new NotFoundException('Certificate not found');
     const [user, course] = await Promise.all([
       this.users.findOne({ where: { id: cert.userId } }),
@@ -342,9 +395,30 @@ export class CertificatesService {
   }
 }
 
+/**
+ * Add whole months to a date, normalised to the END of that day in local time.
+ *
+ * BUG-029: validity used to be computed from `new Date()` including the
+ * time-of-day, so two certificates issued on the same day could expire at
+ * different instants, and a certificate issued late in the day appeared to
+ * expire "a day early" once rendered in another timezone. Pinning the result
+ * to 23:59:59.999 makes the rule exactly "valid through the same calendar day,
+ * N months later" for every certificate.
+ *
+ * Day overflow is clamped: 31 Jan + 1 month is 28/29 Feb, not 2/3 Mar.
+ */
 function addMonths(d: Date, months: number): Date {
   const out = new Date(d);
+  const day = out.getDate();
+  out.setDate(1);
   out.setMonth(out.getMonth() + months);
+  const lastDayOfTarget = new Date(
+    out.getFullYear(),
+    out.getMonth() + 1,
+    0,
+  ).getDate();
+  out.setDate(Math.min(day, lastDayOfTarget));
+  out.setHours(23, 59, 59, 999);
   return out;
 }
 

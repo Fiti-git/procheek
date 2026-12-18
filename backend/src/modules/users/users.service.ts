@@ -63,7 +63,7 @@ export class UsersService {
   async invite(dto: InviteUserDto, actor: RequestUser) {
     const email = dto.email.toLowerCase();
     const existing = await this.repo.findOne({ where: { email } });
-    if (existing) throw new ConflictException('Email already registered');
+    if (existing) throw new ConflictException('Ese correo ya está registrado. Pide a esa persona que inicie sesión.');
 
     let companyId: string | null = dto.companyId ?? null;
 
@@ -74,33 +74,33 @@ export class UsersService {
       // Client / Client Admin: can only invite Employees or Subcontractors into their own company
       // (or a subcontractor company they own).
       const acting = await this.repo.findOne({ where: { id: actor.userId } });
-      if (!acting?.companyId) throw new ForbiddenException('User has no company');
+      if (!acting?.companyId) throw new ForbiddenException('Tu cuenta no está asociada a ninguna empresa. Contacta al administrador.');
       if (![Role.EMPLOYEE, Role.SUBCONTRACTOR].includes(dto.role)) {
-        throw new ForbiddenException('Cannot invite that role');
+        throw new ForbiddenException('Solo puedes invitar empleados o subcontratistas.');
       }
       if (!companyId) {
         companyId = acting.companyId;
       } else if (companyId !== acting.companyId) {
         const target = await this.companies.findOne({ where: { id: companyId } });
         if (!target || target.parentCompanyId !== acting.companyId) {
-          throw new ForbiddenException('Cannot invite into that company');
+          throw new ForbiddenException('No puedes invitar personas a esa empresa.');
         }
       }
     } else if (actor.role === Role.SUBCONTRACTOR) {
       // Subcontractor: can only invite Employees into their own subcontractor company.
       const acting = await this.repo.findOne({ where: { id: actor.userId } });
-      if (!acting?.companyId) throw new ForbiddenException('User has no company');
+      if (!acting?.companyId) throw new ForbiddenException('Tu cuenta no está asociada a ninguna empresa. Contacta al administrador.');
       if (dto.role !== Role.EMPLOYEE) {
-        throw new ForbiddenException('Subcontractor may only invite employees');
+        throw new ForbiddenException('Como subcontratista solo puedes invitar empleados.');
       }
       companyId = acting.companyId;
     } else {
-      throw new ForbiddenException('Insufficient role');
+      throw new ForbiddenException('Tu rol no tiene permiso para invitar usuarios.');
     }
 
     if (companyId) {
       const company = await this.companies.findOne({ where: { id: companyId } });
-      if (!company) throw new BadRequestException('companyId not found');
+      if (!company) throw new BadRequestException('No encontramos la empresa seleccionada. Actualiza la página e inténtalo de nuevo.');
     }
 
     const tempPassword = generateTempPassword();
@@ -195,17 +195,17 @@ export class UsersService {
 
   async findOneScoped(id: string, actor: RequestUser) {
     const user = await this.repo.findOne({ where: { id } });
-    if (!user) throw new NotFoundException('User not found');
+    if (!user) throw new NotFoundException('No encontramos a este usuario.');
     await this.assertReadable(user, actor);
     return this.sanitize(user);
   }
 
   async update(id: string, dto: UpdateUserDto, actor: RequestUser) {
     const user = await this.repo.findOne({ where: { id } });
-    if (!user) throw new NotFoundException('User not found');
+    if (!user) throw new NotFoundException('No encontramos a este usuario.');
     await this.assertWritable(user, actor);
     if (dto.role && actor.role !== Role.PRINCIPAL_ADMIN && dto.role !== user.role) {
-      throw new ForbiddenException('Only Principal Admin may change roles');
+      throw new ForbiddenException('Solo el administrador principal puede cambiar roles.');
     }
     Object.assign(user, dto);
     const saved = await this.repo.save(user);
@@ -215,7 +215,7 @@ export class UsersService {
 
   async getMyRfc(actor: RequestUser) {
     const user = await this.repo.findOne({ where: { id: actor.userId } });
-    if (!user) throw new NotFoundException('User not found');
+    if (!user) throw new NotFoundException('No encontramos a este usuario.');
     return {
       rfc: user.rfc ?? null,
       razonSocial: user.razonSocial ?? null,
@@ -229,7 +229,7 @@ export class UsersService {
 
   async updateMyRfc(actor: RequestUser, dto: Record<string, unknown>) {
     const user = await this.repo.findOne({ where: { id: actor.userId } });
-    if (!user) throw new NotFoundException('User not found');
+    if (!user) throw new NotFoundException('No encontramos a este usuario.');
     const pick = (a: unknown, b: unknown) =>
       typeof a === 'string' ? a : typeof b === 'string' ? b : undefined;
     const pickBool = (a: unknown, b: unknown) =>
@@ -258,7 +258,7 @@ export class UsersService {
 
   async deactivate(id: string, actor: RequestUser) {
     const user = await this.repo.findOne({ where: { id } });
-    if (!user) throw new NotFoundException('User not found');
+    if (!user) throw new NotFoundException('No encontramos a este usuario.');
     await this.assertWritable(user, actor);
     user.isActive = false;
     await this.repo.save(user);
@@ -298,7 +298,7 @@ export class UsersService {
    */
   async resendInvite(id: string, actor: RequestUser) {
     const user = await this.repo.findOne({ where: { id } });
-    if (!user) throw new NotFoundException('User not found');
+    if (!user) throw new NotFoundException('No encontramos a este usuario.');
     await this.assertWritable(user, actor);
 
     if (user.isActive && !user.mustChangePassword) {
@@ -341,14 +341,14 @@ export class UsersService {
     if (actor.role === Role.PRINCIPAL_ADMIN) return;
     if (user.id === actor.userId) return;
     const acting = await this.repo.findOne({ where: { id: actor.userId } });
-    if (!acting?.companyId) throw new ForbiddenException('Cannot access');
+    if (!acting?.companyId) throw new ForbiddenException('Tu cuenta no está asociada a ninguna empresa. Contacta al administrador.');
     if (user.companyId === acting.companyId) return;
     // Sub-company user?
     const targetCompany = user.companyId
       ? await this.companies.findOne({ where: { id: user.companyId } })
       : null;
     if (targetCompany?.parentCompanyId === acting.companyId) return;
-    throw new ForbiddenException('Cannot access this user');
+    throw new ForbiddenException('No tienes permiso para ver a este usuario.');
   }
 
   private async assertWritable(user: User, actor: RequestUser) {
@@ -359,7 +359,7 @@ export class UsersService {
       await this.assertReadable(user, actor);
       return;
     }
-    throw new ForbiddenException('Insufficient role');
+    throw new ForbiddenException('No tienes permiso para modificar a este usuario.');
   }
 
   private sanitize(u: User) {

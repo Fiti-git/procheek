@@ -139,13 +139,14 @@ export default function QuizPage({
       if (res.passed) {
         toast({
           title: "¡Aprobaste el examen!",
-          description: "Tu certificado se está emitiendo.",
+          description: `Puntaje: ${res.score}%.`,
           variant: "success",
         });
-        // Redirect to certificates after 3s per spec.
-        window.setTimeout(() => {
-          router.push(`/dashboard/certificates`);
-        }, 3000);
+        // BUG-043: there used to be a 3s `router.push("/dashboard/certificates")`
+        // here. It yanked the learner off the result screen before they could
+        // read their score, so the exam looked like it redirected without ever
+        // showing a result. The result screen now stays put and the learner
+        // chooses when to leave it.
       } else {
         toast({
           title: "No alcanzaste el 90%",
@@ -211,14 +212,11 @@ export default function QuizPage({
               ¡Aprobaste con {result.score}%!
             </h1>
             <p className="mt-3 text-sm text-ink-700 max-w-md mx-auto">
-              Respondiste correctamente {result.correct} de {result.total}.
-              Tu certificado se emitirá automáticamente. Redirigiendo…
+              Respondiste correctamente {result.correct} de {result.total}{" "}
+              preguntas. Necesitabas 90% para aprobar. Tu constancia DC-3 se
+              emite automáticamente y la encuentras en tu panel de certificados.
             </p>
-            <div className="mt-8 flex items-center justify-center text-ink-500 text-xs">
-              <Loader2 className="h-4 w-4 animate-spin mr-2" />
-              Preparando tu DC-3…
-            </div>
-            <div className="mt-6 flex flex-col sm:flex-row gap-3 justify-center">
+            <div className="mt-8 flex flex-col sm:flex-row gap-3 justify-center">
               <Link href="/dashboard/certificates" className="btn-primary">
                 Ir a mis certificados
               </Link>

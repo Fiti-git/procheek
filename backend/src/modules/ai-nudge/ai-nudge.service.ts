@@ -7,8 +7,15 @@ import { AiUsageService } from '../ai-policy/ai-usage.service';
 import { Enrollment } from '../enrollments/enrollment.entity';
 import { Course } from '../courses/course.entity';
 import { LearnerStats } from '../gamification/learner-stats.entity';
+import { latestEnrollmentPerCourse } from '../../common/latest-enrollments';
 
 const MODEL_ID = 'claude-haiku-5-5';
+
+// Same reasoning as the study-plan intro (BUG-026): the nudge is derived
+// entirely from the student's progress facts, so regenerating it on every
+// dashboard load spent budget on an identical message.
+const NUDGE_CACHE_TTL_MS = 12 * 60 * 60 * 1000; // 12h
+const NUDGE_CACHE_MAX_ENTRIES = 2000;
 
 export interface Nudge {
   headline: string;
@@ -20,6 +27,11 @@ export interface Nudge {
 @Injectable()
 export class AiNudgeService {
   private readonly logger = new Logger(AiNudgeService.name);
+  // userId -> { fingerprint of the progress facts, generated nudge, expiry }.
+  private readonly cache = new Map<
+    string,
+    { fingerprint: string; nudge: Nudge; expiresAt: number }
+  >();
 
   constructor(
     @InjectRepository(Enrollment)
@@ -39,16 +51,24 @@ export class AiNudgeService {
    * sensible non-AI message if no key / AI disabled, so it always shows.
    */
   async forUser(userId: string): Promise<Nudge> {
-    const enrs = await this.enrollments.find({ where: { userId } });
+    // One row per course. Without this a stale 0% row for a course the learner
+    // already finished wins the "most actionable" pick, so the banner invited
+    // them to start NOM-009 while the course card said "Completado" (BUG-033).
+    const enrs = latestEnrollmentPerCourse(
+      await this.enrollments.find({ where: { userId } }),
+    );
     const stat = await this.stats.findOne({ where: { userId } });
+
+    const isDone = (e: Enrollment) =>
+      e.status === 'completed' || (e.progressPct ?? 0) >= 100;
 
     // Pick the most actionable course: the one furthest along but not done.
     const active = enrs
+      .filter((e) => !isDone(e))
       .map((e) => ({ e, pct: e.progressPct ?? 0 }))
-      .filter((x) => x.pct < 100)
       .sort((a, b) => b.pct - a.pct)[0];
 
-    const finished = enrs.filter((e) => (e.progressPct ?? 0) >= 100).length;
+    const finished = enrs.filter(isDone).length;
     const streak = stat?.streakDays ?? 0;
 
     let courseTitle = '';
@@ -75,6 +95,14 @@ export class AiNudgeService {
       ? 'celebrate'
       : 'encourage';
 
+    // Serve the cached nudge while the student's progress is unchanged, so a
+    // dashboard refresh doesn't cost another generation (BUG-026).
+    const fingerprint = JSON.stringify({ facts, tone, courseId });
+    const cached = userId ? this.cache.get(userId) : undefined;
+    if (cached && cached.fingerprint === fingerprint && cached.expiresAt > Date.now()) {
+      return cached.nudge;
+    }
+
     // Try AI for a warm, personal message; fall back to a template.
     const policy = await this.policy.get();
     const apiKey = policy.coachEnabled
@@ -94,19 +122,40 @@ export class AiNudgeService {
             inputTokens: aiText.inputTokens,
             outputTokens: aiText.outputTokens,
           });
-          return {
+          return this.remember(userId, fingerprint, {
             headline: aiText.headline,
             body: aiText.body,
             cta: courseId ? { label: 'Continuar', courseId } : null,
             tone,
-          };
+          });
         }
       } catch (e) {
         this.logger.warn(`Nudge AI failed, using fallback: ${(e as Error).message}`);
       }
     }
 
-    return this.fallback(facts, courseId, tone);
+    // Cache the fallback too: with the AI off or failing there is nothing to
+    // gain from recomputing a deterministic template on every request.
+    return this.remember(
+      userId,
+      fingerprint,
+      this.fallback(facts, courseId, tone),
+    );
+  }
+
+  /** Stores the nudge for this user + progress state and returns it. */
+  private remember(userId: string, fingerprint: string, nudge: Nudge): Nudge {
+    if (!userId) return nudge;
+    this.cache.set(userId, {
+      fingerprint,
+      nudge,
+      expiresAt: Date.now() + NUDGE_CACHE_TTL_MS,
+    });
+    if (this.cache.size > NUDGE_CACHE_MAX_ENTRIES) {
+      const oldest = this.cache.keys().next().value;
+      if (oldest) this.cache.delete(oldest);
+    }
+    return nudge;
   }
 
   private fallback(

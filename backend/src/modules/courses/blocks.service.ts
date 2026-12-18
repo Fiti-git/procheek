@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { ModuleBlock, BlockType } from './module-block.entity';
@@ -37,6 +37,75 @@ export class BlocksService {
     private readonly gamification: GamificationService,
   ) {}
 
+  /**
+   * Sequential unlocking (BUG-038).
+   *
+   * A module is reachable only when every earlier module of the same course
+   * is already complete for this enrollment. Hiding the button in the sidebar
+   * is not enough — a learner can deep-link straight to
+   * /dashboard/courses/:id/learn/:moduleId — so the gate lives here, where
+   * both reading a lesson's blocks and submitting a block completion pass
+   * through it.
+   *
+   * The first incomplete module is always reachable (nothing earlier is
+   * outstanding), and finished modules stay reachable for review.
+   */
+  private async assertModuleUnlocked(
+    module: CourseModuleEntity,
+    enrollmentId: string,
+  ): Promise<void> {
+    const earlier = await this.modules.find({
+      where: { courseId: module.courseId },
+      order: { position: 'ASC' },
+    });
+    const blocking = earlier.filter((m) => m.position < module.position);
+    if (blocking.length === 0) return;
+
+    const completed = await this.moduleCompletions.find({
+      where: { enrollmentId },
+    });
+    const doneIds = new Set(completed.map((c) => c.moduleId));
+
+    // Already finished this module → always allow a review pass.
+    if (doneIds.has(module.id)) return;
+
+    // Only modules that actually have authored blocks can gate. markComplete
+    // writes a ModuleCompletion row only once EVERY block of a module is done,
+    // so a module with zero blocks can never produce one — requiring it would
+    // lock the rest of the course forever. That is live reality, not a
+    // hypothesis: on production all 7 real courses ship an empty "Módulo 3 —
+    // Contenido técnico y procedimientos", and FREE-8854 has no blocks at all.
+    // Mirrors assertExamUnlocked in courses.controller.ts so both gates agree.
+    const required = await this.modulesWithBlocks(blocking);
+    const firstPending = required.find((m) => !doneIds.has(m.id));
+    if (firstPending) {
+      throw new ForbiddenException(
+        `Completa primero el módulo ${firstPending.position}: ${firstPending.titleEs}`,
+      );
+    }
+  }
+
+  /**
+   * Filters `candidates` down to the modules that have at least one authored
+   * block, in their original order. One grouped count query, not N.
+   */
+  private async modulesWithBlocks(
+    candidates: CourseModuleEntity[],
+  ): Promise<CourseModuleEntity[]> {
+    if (candidates.length === 0) return [];
+    const counts = await this.blocks
+      .createQueryBuilder('b')
+      .select('b.module_id', 'moduleId')
+      .addSelect('COUNT(*)', 'count')
+      .where('b.module_id IN (:...ids)', { ids: candidates.map((m) => m.id) })
+      .groupBy('b.module_id')
+      .getRawMany<{ moduleId: string; count: string }>();
+    const withBlocks = new Set(
+      counts.filter((r) => Number(r.count) > 0).map((r) => r.moduleId),
+    );
+    return candidates.filter((m) => withBlocks.has(m.id));
+  }
+
   async listForModule(moduleId: string) {
     return this.blocks.find({
       where: { moduleId },
@@ -50,7 +119,7 @@ export class BlocksService {
 
   async getCourseAiRules(courseId: string) {
     const course = await this.courses.findOne({ where: { id: courseId } });
-    if (!course) throw new NotFoundException('Course not found');
+    if (!course) throw new NotFoundException('No encontramos este curso.');
     return {
       courseId,
       title: course.titleEs,
@@ -61,7 +130,7 @@ export class BlocksService {
 
   async setCourseAiRules(courseId: string, aiRules: string) {
     const course = await this.courses.findOne({ where: { id: courseId } });
-    if (!course) throw new NotFoundException('Course not found');
+    if (!course) throw new NotFoundException('No encontramos este curso.');
     course.aiRules = (aiRules || '').slice(0, 2000) || null;
     await this.courses.save(course);
     return { courseId, aiRules: course.aiRules ?? '' };
@@ -72,12 +141,16 @@ export class BlocksService {
 
     // Find user's active enrollment for this module's course.
     const module = await this.modules.findOne({ where: { id: moduleId } });
-    if (!module) throw new NotFoundException('Module not found');
+    if (!module) throw new NotFoundException('No encontramos este módulo.');
 
     const enrollment = await this.enrollments.findOne({
       where: { userId, courseId: module.courseId },
       order: { enrolledAt: 'DESC' },
     });
+
+    if (enrollment) {
+      await this.assertModuleUnlocked(module, enrollment.id);
+    }
 
     const completions = enrollment
       ? await this.completions.find({
@@ -286,7 +359,7 @@ export class BlocksService {
 
   async upsertBlocks(moduleId: string, incoming: UpsertBlockDto[]) {
     const module = await this.modules.findOne({ where: { id: moduleId } });
-    if (!module) throw new NotFoundException('Module not found');
+    if (!module) throw new NotFoundException('No encontramos este módulo.');
 
     // Simple strategy: wipe existing blocks for module and insert fresh.
     // Avoids orphan positions and duplicate-id headaches. Block completions
@@ -315,18 +388,22 @@ export class BlocksService {
     result: Record<string, unknown> | null,
   ) {
     const block = await this.blocks.findOne({ where: { id: blockId } });
-    if (!block) throw new NotFoundException('Block not found');
+    if (!block) throw new NotFoundException('No encontramos este contenido.');
 
     const module = await this.modules.findOne({
       where: { id: block.moduleId },
     });
-    if (!module) throw new NotFoundException('Module not found');
+    if (!module) throw new NotFoundException('No encontramos este módulo.');
 
     const enrollment = await this.enrollments.findOne({
       where: { userId, courseId: module.courseId },
       order: { enrolledAt: 'DESC' },
     });
-    if (!enrollment) throw new NotFoundException('Not enrolled');
+    if (!enrollment) throw new NotFoundException('No estás inscrito en este curso.');
+
+    // Same sequential gate as reading the lesson, so a crafted POST cannot
+    // complete blocks in a module the learner has not unlocked (BUG-038).
+    await this.assertModuleUnlocked(module, enrollment.id);
 
     // Reject incorrect question answers so the block stays incomplete until
     // the learner picks the right option.
@@ -464,9 +541,17 @@ export class BlocksService {
       }
     }
 
-    // Scenario and find_hazards are exploratory (non-graded): completing the
-    // interaction (reaching an outcome / tapping all hazards) completes them,
-    // which the client enforces, so we accept the completion as-is.
+    // Scenario: reaching a "bad" ending is the wrong decision, so it must not
+    // complete the block (BUG-037). The client also blocks this, but the
+    // server is the one that writes the completion row, so it decides.
+    if (block.blockType === 'scenario') {
+      if (result?.outcome === 'bad') {
+        return { ok: false, correct: false };
+      }
+    }
+
+    // find_hazards is exploratory (non-graded): tapping every hazard completes
+    // it, which the client enforces, so we accept the completion as-is.
 
     const row = this.completions.create({
       enrollmentId: enrollment.id,

@@ -9,6 +9,8 @@ interface NarrationState {
   supported: boolean;
   done: boolean;
   natural: boolean; // true when playing an ElevenLabs MP3, false for browser TTS
+  /** Set when narration could not be played at all. Never blocks the lesson. */
+  failed: boolean;
 }
 
 const API_URL =
@@ -37,17 +39,32 @@ export function useNarration() {
     supported: false,
     done: false,
     natural: false,
+    failed: false,
   });
 
   const utterRef = useRef<SpeechSynthesisUtterance | null>(null);
   const textLenRef = useRef(0);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const objectUrlRef = useRef<string | null>(null);
+  // Watchdog for the browser-speech fallback: Chrome can stop an utterance
+  // without firing `onend`, which used to strand narration mid-way forever
+  // (BUG-036). The timer settles the state no matter what the engine does.
+  const watchdogRef = useRef<ReturnType<typeof setInterval> | null>(null);
   // Tracks the latest speak() call so a slow TTS fetch that resolves after the
   // user moved on doesn't start playing over a newer request.
   const genRef = useRef(0);
 
   const ttsAvailableRef = useRef<boolean | null>(null);
+  // speakNatural is defined before speakBrowser but needs to hand over to it
+  // when the MP3 cannot be decoded; a ref avoids the declaration-order knot.
+  const speakBrowserRef = useRef<((text: string) => void) | null>(null);
+
+  const clearWatchdog = useCallback(() => {
+    if (watchdogRef.current) {
+      clearInterval(watchdogRef.current);
+      watchdogRef.current = null;
+    }
+  }, []);
 
   const cleanupAudio = useCallback(() => {
     if (audioRef.current) {
@@ -73,8 +90,9 @@ export function useNarration() {
     return () => {
       if (supported) window.speechSynthesis.cancel();
       cleanupAudio();
+      clearWatchdog();
     };
-  }, [cleanupAudio]);
+  }, [cleanupAudio, clearWatchdog]);
 
   const pickVoice = useCallback(() => {
     if (typeof window === "undefined" || !("speechSynthesis" in window))
@@ -90,8 +108,17 @@ export function useNarration() {
   // ---- Browser Web Speech fallback ----
   const speakBrowser = useCallback(
     (text: string) => {
+      clearWatchdog();
       if (typeof window === "undefined" || !("speechSynthesis" in window)) {
-        setState((s) => ({ ...s, done: true, progress: 1 }));
+        // No speech engine at all: settle as finished-and-failed so the UI can
+        // say so. The lesson does not depend on this.
+        setState((s) => ({
+          ...s,
+          speaking: false,
+          done: true,
+          progress: 1,
+          failed: true,
+        }));
         return;
       }
       window.speechSynthesis.cancel();
@@ -103,6 +130,18 @@ export function useNarration() {
       u.lang = voice?.lang || "es-MX";
       u.rate = 0.95;
       u.pitch = 1;
+
+      const settle = (failed = false) => {
+        clearWatchdog();
+        setState((s) => ({
+          ...s,
+          speaking: false,
+          paused: false,
+          progress: 1,
+          done: true,
+          failed: failed || s.failed,
+        }));
+      };
 
       u.onstart = () =>
         setState((s) => ({
@@ -118,21 +157,39 @@ export function useNarration() {
         const p = Math.min(1, idx / Math.max(1, textLenRef.current));
         setState((s) => ({ ...s, progress: p }));
       };
-      u.onend = () =>
-        setState((s) => ({
-          ...s,
-          speaking: false,
-          paused: false,
-          progress: 1,
-          done: true,
-        }));
-      u.onerror = () =>
-        setState((s) => ({ ...s, speaking: false, paused: false, done: true }));
+      u.onend = () => settle(false);
+      // `interrupted`/`canceled` come from our own stop() — not a failure.
+      u.onerror = (e) =>
+        settle(
+          !["interrupted", "canceled"].includes(
+            (e as SpeechSynthesisErrorEvent).error,
+          ),
+        );
 
       utterRef.current = u;
       window.speechSynthesis.speak(u);
+
+      // Chrome keeps long utterances alive but silently drops some; and on
+      // several engines `onend` never arrives. Poll the engine: once it is no
+      // longer speaking (and we are not paused), the narration is over.
+      let ticks = 0;
+      watchdogRef.current = setInterval(() => {
+        ticks += 1;
+        if (typeof window === "undefined" || !("speechSynthesis" in window)) {
+          settle(true);
+          return;
+        }
+        const synth = window.speechSynthesis;
+        // Give the engine a moment to start before trusting `speaking`.
+        if (ticks > 3 && !synth.speaking && !synth.pending && !synth.paused) {
+          settle(false);
+          return;
+        }
+        // Hard ceiling: ~4 minutes. Never leave the learner waiting forever.
+        if (ticks > 480) settle(false);
+      }, 500);
     },
-    [pickVoice],
+    [pickVoice, clearWatchdog],
   );
 
   // ---- Natural MP3 (ElevenLabs via backend) ----
@@ -145,7 +202,15 @@ export function useNarration() {
           body: JSON.stringify({ text }),
         });
         // 204 = no provider configured → fall back.
-        if (res.status === 204 || !res.ok) return false;
+        // A 5xx means the provider itself is down (the 502 in BUG-036): stop
+        // asking for the rest of the session so every later lesson goes
+        // straight to the fallback voice instead of waiting on a dead service.
+        if (res.status === 204 || !res.ok) {
+          if (res.status >= 500 || res.status === 204) {
+            ttsAvailableRef.current = false;
+          }
+          return false;
+        }
         if (gen !== genRef.current) return true; // superseded; swallow quietly
 
         const blob = await res.blob();
@@ -180,8 +245,14 @@ export function useNarration() {
             progress: 1,
             done: true,
           }));
-        audio.onerror = () =>
-          setState((s) => ({ ...s, speaking: false, done: true }));
+        // A blob that will not decode must not strand the bar: hand over to
+        // the browser voice instead (BUG-036).
+        audio.onerror = () => {
+          if (gen !== genRef.current) return;
+          ttsAvailableRef.current = false;
+          cleanupAudio();
+          speakBrowserRef.current?.(text);
+        };
 
         await audio.play();
         return true;
@@ -189,13 +260,17 @@ export function useNarration() {
         return false;
       }
     },
-    [],
+    [cleanupAudio],
   );
+
+  // Keep the ref pointing at the current callback for speakNatural's fallback.
+  speakBrowserRef.current = speakBrowser;
 
   const speak = useCallback(
     (text: string) => {
       const clean = (text || "").trim();
       const gen = ++genRef.current;
+      clearWatchdog();
 
       // Stop anything currently playing.
       if (typeof window !== "undefined" && "speechSynthesis" in window) {
@@ -214,6 +289,7 @@ export function useNarration() {
         paused: false,
         done: false,
         progress: 0,
+        failed: false,
       }));
 
       // Try natural voice first; fall back to browser speech.
@@ -225,7 +301,7 @@ export function useNarration() {
         speakBrowser(clean);
       }
     },
-    [cleanupAudio, speakNatural, speakBrowser],
+    [cleanupAudio, clearWatchdog, speakNatural, speakBrowser],
   );
 
   const pause = useCallback(() => {
@@ -248,12 +324,13 @@ export function useNarration() {
 
   const stop = useCallback(() => {
     genRef.current++;
+    clearWatchdog();
     if (typeof window !== "undefined" && "speechSynthesis" in window) {
       window.speechSynthesis.cancel();
     }
     cleanupAudio();
     setState((s) => ({ ...s, speaking: false, paused: false }));
-  }, [cleanupAudio]);
+  }, [cleanupAudio, clearWatchdog]);
 
   return { ...state, speak, pause, resume, stop };
 }

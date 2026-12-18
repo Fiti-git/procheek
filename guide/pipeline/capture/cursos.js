@@ -1,4 +1,4 @@
-import { launch, loginAs, runFlow, dismissCookieBanner } from '../helpers.mjs';
+import { launch, loginAs, runFlow, dismissCookieBanner, waitForContent } from '../helpers.mjs';
 import { BASE_URL, USERS } from '../config.mjs';
 
 const flow = {
@@ -50,13 +50,20 @@ const flow = {
       title: 'Página del curso',
       descEs: 'La página del curso muestra el encabezado con metadatos y el temario dividido en módulos.',
       setup: async (page) => {
-        try {
-          await page.locator('main a[href*="/dashboard/courses/"]').first().click({ timeout: 3000 });
-          await page.waitForLoadState('networkidle', { timeout: 8000 });
-        } catch {}
-        await page.waitForTimeout(600);
+        // Open the first enrolled course. This is a client-side nav, so wait
+        // for the course content to render (not just networkidle) — otherwise
+        // we snapshot the "Cargando curso…" placeholder.
+        await page
+          .locator('main a[href*="/dashboard/courses/"]')
+          .first()
+          .click({ timeout: 5000 })
+          .catch(() => {});
+        await page.waitForURL(/\/dashboard\/courses\/[^/]+$/, { timeout: 10000 }).catch(() => {});
+        await waitForContent(page, 'main h1');
+        // Remember the course URL so the quiz step can build a correct path.
+        flow._courseUrl = page.url();
       },
-      waitMs: 800,
+      waitMs: 400,
       selectors: {
         a: 'main h1, main header',
         b: 'main ol, main ul:has(a), main [class*="module" i]',
@@ -72,13 +79,16 @@ const flow = {
       title: 'Contenido del módulo',
       descEs: 'Al abrir un módulo verás el contenido de estudio (texto o video) y los controles para marcarlo como completado o avanzar al siguiente.',
       setup: async (page) => {
-        try {
-          await page.locator('main ol a, main ul a, main [class*="module" i] a').first().click({ timeout: 3000 });
-          await page.waitForLoadState('networkidle', { timeout: 8000 });
-        } catch {}
-        await page.waitForTimeout(600);
+        // Open the first module/lesson. Prefer a real learn link; fall back to
+        // the first in-content link. Then wait for the lesson body to render.
+        const moduleLink = page
+          .locator('main a[href*="/learn/"], main ol a, main ul a, main [class*="module" i] a')
+          .first();
+        await moduleLink.click({ timeout: 5000 }).catch(() => {});
+        await page.waitForURL(/\/learn\//, { timeout: 10000 }).catch(() => {});
+        await waitForContent(page, 'main h1, main h2, main article, main [class*="prose" i]');
       },
-      waitMs: 800,
+      waitMs: 400,
       selectors: {
         a: 'main h1, main h2',
         b: 'main article, main [class*="prose" i], main [class*="content" i]',
@@ -96,14 +106,20 @@ const flow = {
       title: 'Evaluación del curso',
       descEs: 'Al final del temario deberás responder la evaluación. Cada pregunta tiene opciones de respuesta única; envía tus respuestas al terminar.',
       setup: async (page) => {
-        try {
-          const url = page.url();
-          const base = url.replace(/\/[^/]*$/, '');
-          await page.goto(`${base}/quiz`, { waitUntil: 'networkidle', timeout: 8000 });
-        } catch {}
-        await page.waitForTimeout(600);
+        // Build the quiz URL from the COURSE url captured in step 3, not from
+        // whatever /learn/<module> page we happen to be on (the old code stripped
+        // the last segment, producing .../learn/quiz and crashing the renderer).
+        const courseUrl =
+          flow._courseUrl ||
+          (page.url().match(/^(.*\/dashboard\/courses\/[^/]+)/) || [])[1] ||
+          `${BASE_URL}/dashboard/courses`;
+        const quizUrl = `${courseUrl.replace(/\/+$/, '')}/quiz`;
+        // `domcontentloaded` (not networkidle) + a content wait: the quiz page
+        // streams questions client-side, and networkidle can hang or crash on it.
+        await page.goto(quizUrl, { waitUntil: 'domcontentloaded', timeout: 15000 }).catch(() => {});
+        await waitForContent(page, 'main [class*="question" i], main [role="radiogroup"], main form, main h1, main h2');
       },
-      waitMs: 800,
+      waitMs: 400,
       selectors: {
         a: 'main h1, main h2, main [class*="question" i]',
         b: 'main [role="radiogroup"], main ul:has(input), main form',

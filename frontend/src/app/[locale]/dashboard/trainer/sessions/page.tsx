@@ -1,12 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { Plus, Pencil, Trash2, XCircle } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Plus, Pencil, Trash2, XCircle, AlertTriangle } from "lucide-react";
 import {
   apiGet,
   apiPost,
   apiPatch,
   apiDelete,
+  getCurrentUser,
 } from "@/lib/api";
 import { Input, Label } from "@/components/ui/Input";
 import { Modal } from "@/components/ui/Modal";
@@ -28,6 +29,35 @@ type Session = {
 
 type Course = { id: string; slug: string; titleEs: string };
 
+type Trainer = {
+  id: string;
+  email: string;
+  firstName?: string;
+  lastName?: string;
+  role: string;
+};
+
+const DATE_TIME_FMT: Intl.DateTimeFormatOptions = {
+  dateStyle: "medium",
+  timeStyle: "short",
+};
+
+/** Single date format across every column (BUG-017). */
+function formatDateTime(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "—";
+  return d.toLocaleString("es-MX", DATE_TIME_FMT);
+}
+
+/** A scheduled session whose date has passed is pending to close. */
+function isOverdue(s: Session): boolean {
+  if (s.status !== "scheduled") return false;
+  if (!s.scheduledAt) return false;
+  const d = new Date(s.scheduledAt);
+  return !Number.isNaN(d.getTime()) && d.getTime() < Date.now();
+}
+
 function statusPill(s: string) {
   const map: Record<string, { label: string; cls: string }> = {
     scheduled: { label: "Agendada", cls: "bg-blue-50 text-blue-700" },
@@ -46,6 +76,17 @@ function statusPill(s: string) {
   );
 }
 
+function overduePill() {
+  return (
+    <span
+      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-amber-50 text-amber-700"
+      title="La fecha agendada ya pasó. Marca la sesión como impartida o reagéndala."
+    >
+      <AlertTriangle className="h-3 w-3" /> Pendiente de cerrar
+    </span>
+  );
+}
+
 type FormState = {
   title: string;
   scheduledAt: string;
@@ -55,6 +96,7 @@ type FormState = {
   courseId: string;
   notes: string;
   status: string;
+  capacitadorId: string;
 };
 
 const EMPTY_FORM: FormState = {
@@ -66,6 +108,7 @@ const EMPTY_FORM: FormState = {
   courseId: "",
   notes: "",
   status: "scheduled",
+  capacitadorId: "",
 };
 
 function toDatetimeLocal(iso: string): string {
@@ -78,8 +121,11 @@ function toDatetimeLocal(iso: string): string {
 
 function SessionsPageInner() {
   const { toast } = useToast();
+  const currentUser = useMemo(() => getCurrentUser(), []);
+  const isAdmin = currentUser?.role === "principal_admin";
   const [items, setItems] = useState<Session[]>([]);
   const [courses, setCourses] = useState<Course[]>([]);
+  const [trainers, setTrainers] = useState<Trainer[]>([]);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
 
@@ -104,8 +150,23 @@ function SessionsPageInner() {
     }
   }, []);
 
+  const loadTrainers = useCallback(async () => {
+    if (!isAdmin) return;
+    try {
+      // Backend GET /users returns all users for principal_admin.
+      // Filter client-side to capacitador role since there is no ?role= param.
+      const users = await apiGet<Trainer[]>("/users");
+      const list = Array.isArray(users) ? users : [];
+      setTrainers(list.filter((u) => u.role === "capacitador"));
+    } catch (e) {
+      // Non-fatal — admin sees an empty dropdown and the inline hint.
+      console.error("[sessions] failed to load capacitadores:", (e as Error).message);
+    }
+  }, [isAdmin]);
+
   useEffect(() => {
     load();
+    loadTrainers();
     (async () => {
       try {
         const c = await apiGet<any[]>("/courses");
@@ -120,7 +181,7 @@ function SessionsPageInner() {
         setCourses([]);
       }
     })();
-  }, [load]);
+  }, [load, loadTrainers]);
 
   const openCreate = () => {
     setForm(EMPTY_FORM);
@@ -136,6 +197,14 @@ function SessionsPageInner() {
       toast({ title: "Fecha requerida", variant: "error" });
       return;
     }
+    if (isAdmin && !form.capacitadorId) {
+      toast({
+        title: "Selecciona un capacitador",
+        description: "Como administrador debes indicar quién impartirá la sesión.",
+        variant: "error",
+      });
+      return;
+    }
     setSaving(true);
     try {
       const payload: Record<string, unknown> = {
@@ -147,6 +216,9 @@ function SessionsPageInner() {
         notes: form.notes.trim() || undefined,
       };
       if (form.courseId) payload.courseId = form.courseId;
+      // The backend requires capacitadorId from an admin (a capacitador is
+      // auto-assigned as the owner of the sessions they create).
+      if (isAdmin) payload.capacitadorId = form.capacitadorId;
       await apiPost("/training/sessions", payload);
       toast({ title: "Sesión creada", variant: "success" });
       setCreateOpen(false);
@@ -173,6 +245,7 @@ function SessionsPageInner() {
       courseId: s.courseId || "",
       notes: s.notes || "",
       status: s.status || "scheduled",
+      capacitadorId: "",
     });
   };
 
@@ -291,15 +364,10 @@ function SessionsPageInner() {
                 <tr key={s.id} className="border-t border-line">
                   <td className="px-5 py-3 text-ink-900">{s.title}</td>
                   <td className="px-5 py-3 text-ink-700">
-                    {new Date(s.scheduledAt).toLocaleString("es-MX", {
-                      dateStyle: "medium",
-                      timeStyle: "short",
-                    })}
+                    {formatDateTime(s.scheduledAt)}
                   </td>
                   <td className="px-5 py-3 text-ink-500">
-                    {s.deliveredAt
-                      ? new Date(s.deliveredAt).toLocaleDateString("es-MX")
-                      : "-"}
+                    {formatDateTime(s.deliveredAt)}
                   </td>
                   <td className="px-5 py-3 text-ink-500">
                     {s.location || "Por definir"}
@@ -307,7 +375,12 @@ function SessionsPageInner() {
                   <td className="px-5 py-3 text-right field-mono text-ink-900">
                     {s.attendeeCount}
                   </td>
-                  <td className="px-5 py-3">{statusPill(s.status)}</td>
+                  <td className="px-5 py-3">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {statusPill(s.status)}
+                      {isOverdue(s) && overduePill()}
+                    </div>
+                  </td>
                   <td className="px-5 py-3">
                     <div className="flex items-center justify-end gap-1">
                       <button
@@ -319,26 +392,32 @@ function SessionsPageInner() {
                       >
                         <Pencil className="h-4 w-4" />
                       </button>
-                      {s.status !== "canceled" && s.status !== "cancelled" && (
+                      {/* A delivered session is a compliance record: it cannot
+                          be cancelled, and only an admin may delete it. */}
+                      {s.status !== "canceled" &&
+                        s.status !== "cancelled" &&
+                        s.status !== "delivered" && (
+                          <button
+                            type="button"
+                            onClick={() => cancelSession(s)}
+                            className="p-1.5 rounded-lg text-amber-600 hover:bg-amber-50"
+                            aria-label="Cancelar"
+                            title="Cancelar sesión"
+                          >
+                            <XCircle className="h-4 w-4" />
+                          </button>
+                        )}
+                      {(s.status !== "delivered" || isAdmin) && (
                         <button
                           type="button"
-                          onClick={() => cancelSession(s)}
-                          className="p-1.5 rounded-lg text-amber-600 hover:bg-amber-50"
-                          aria-label="Cancelar"
-                          title="Cancelar sesión"
+                          onClick={() => remove(s)}
+                          className="p-1.5 rounded-lg text-red-600 hover:bg-red-50"
+                          aria-label="Eliminar"
+                          title="Eliminar"
                         >
-                          <XCircle className="h-4 w-4" />
+                          <Trash2 className="h-4 w-4" />
                         </button>
                       )}
-                      <button
-                        type="button"
-                        onClick={() => remove(s)}
-                        className="p-1.5 rounded-lg text-red-600 hover:bg-red-50"
-                        aria-label="Eliminar"
-                        title="Eliminar"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
                     </div>
                   </td>
                 </tr>
@@ -355,6 +434,36 @@ function SessionsPageInner() {
         size="md"
       >
         <div className="space-y-3">
+          {isAdmin && (
+            <div>
+              <Label>Capacitador asignado *</Label>
+              <select
+                value={form.capacitadorId}
+                onChange={(e) =>
+                  setForm({ ...form, capacitadorId: e.target.value })
+                }
+                className="w-full bg-white border border-line rounded-lg px-3.5 py-2.5 text-sm"
+              >
+                <option value="">— Selecciona un capacitador —</option>
+                {trainers.map((t) => {
+                  const name =
+                    [t.firstName, t.lastName].filter(Boolean).join(" ") ||
+                    t.email;
+                  return (
+                    <option key={t.id} value={t.id}>
+                      {name} ({t.email})
+                    </option>
+                  );
+                })}
+              </select>
+              {trainers.length === 0 && (
+                <p className="mt-1 text-xs text-ink-500">
+                  No hay capacitadores registrados. Crea un usuario con el rol
+                  de capacitador para poder agendar sesiones.
+                </p>
+              )}
+            </div>
+          )}
           <div>
             <Label>Título *</Label>
             <Input
@@ -447,7 +556,7 @@ function SessionsPageInner() {
             <button
               className="btn-primary"
               onClick={submitCreate}
-              disabled={saving}
+              disabled={saving || (isAdmin && !form.capacitadorId)}
             >
               {saving ? "Creando…" : "Crear sesión"}
             </button>
@@ -529,12 +638,19 @@ function SessionsPageInner() {
                 onChange={(e) =>
                   setEditForm({ ...editForm, status: e.target.value })
                 }
-                className="w-full bg-white border border-line rounded-lg px-3.5 py-2.5 text-sm"
+                disabled={editing.status === "delivered"}
+                className="w-full bg-white border border-line rounded-lg px-3.5 py-2.5 text-sm disabled:bg-canvas-2 disabled:text-ink-500"
               >
                 <option value="scheduled">Agendada</option>
                 <option value="delivered">Impartida</option>
                 <option value="canceled">Cancelada</option>
               </select>
+              {editing.status === "delivered" && (
+                <p className="mt-1 text-xs text-ink-500">
+                  Una sesión impartida no se puede cancelar ni reagendar; es el
+                  respaldo de la constancia DC-3.
+                </p>
+              )}
             </div>
             <div>
               <Label>Notas</Label>

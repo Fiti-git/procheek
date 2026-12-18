@@ -31,14 +31,19 @@ export class TtsController {
   async narrate(@Body() body: { text?: string }, @Res() res: Response) {
     const text = (body?.text || '').trim();
     if (!text) {
-      throw new HttpException('Texto vacío', HttpStatus.BAD_REQUEST);
+      throw new HttpException(
+        'No hay texto para narrar.',
+        HttpStatus.BAD_REQUEST,
+      );
     }
     let audio: Buffer | null;
     try {
       audio = await this.tts.synthesize(text);
     } catch (e) {
+      // eslint-disable-next-line no-console
+      console.warn('[TtsController] synthesize failed:', (e as Error)?.message ?? e);
       throw new HttpException(
-        (e as Error).message || 'Error de síntesis de voz',
+        'No pudimos generar el audio en este momento. Vuelve a intentarlo en unos minutos.',
         HttpStatus.BAD_GATEWAY,
       );
     }

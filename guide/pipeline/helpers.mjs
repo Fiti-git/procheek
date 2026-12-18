@@ -91,26 +91,77 @@ export async function writeFlow(slug, payload) {
   console.log(`  wrote ${out}`);
 }
 
-/** Convenience: run a whole flow definition. Each step yields a screenshot + annotations. */
+/**
+ * Convenience: run a whole flow definition. Each step yields a screenshot + annotations.
+ *
+ * A single step is never allowed to abort the whole flow: if a step's setup or
+ * screenshot throws (e.g. a renderer "Page crashed", a navigation timeout, or a
+ * missing element), we log it, keep whatever screenshot already existed on disk
+ * for that step, and continue. The flow JSON is always written at the end so a
+ * late-step failure can't discard the good early screenshots.
+ */
 export async function runFlow({ slug, title, roleAudience, steps }, page) {
   console.log(`\n== flow: ${slug} ==`);
   const outSteps = [];
+  let failures = 0;
   for (let i = 0; i < steps.length; i++) {
     const step = steps[i];
     console.log(`  step ${i + 1}: ${step.title}`);
-    if (step.setup) await step.setup(page);
-    await page.waitForTimeout(step.waitMs ?? 400);
-    await dismissCookieBanner(page);
     const filename = `${slug}-${String(i + 1).padStart(2, '0')}.png`;
-    const image = await shoot(page, filename);
-    const annotations = await captureAnnotations(page, step);
+    let annotations = [];
+    try {
+      if (step.setup) await step.setup(page);
+      await page.waitForTimeout(step.waitMs ?? 400);
+      await dismissCookieBanner(page);
+      await shoot(page, filename);
+      annotations = await captureAnnotations(page, step);
+    } catch (err) {
+      failures++;
+      console.warn(
+        `  [warn] step ${i + 1} (${step.title}) failed: ${err?.message || err}`,
+      );
+      console.warn(
+        `         keeping any existing ${filename}; continuing with next step.`,
+      );
+    }
     outSteps.push({
       n: i + 1,
       title: step.title,
       descEs: step.descEs || null,
-      image,
+      image: `screens/${filename}`,
       annotations,
     });
   }
   await writeFlow(slug, { slug, title, roleAudience: roleAudience || 'admin', steps: outSteps });
+  if (failures) {
+    console.warn(
+      `\n  ${failures} of ${steps.length} step(s) failed in "${slug}". ` +
+        `Review those screenshots before shipping; the rest are good.`,
+    );
+  }
+}
+
+/**
+ * Wait for a dashboard SPA page to finish its client-side load: the loading
+ * placeholder ("Cargando…") is gone and real content has rendered. Falls back
+ * to a timeout so it never hangs a capture. Use after a client-side navigation
+ * where `networkidle` fires before React has painted the data.
+ */
+export async function waitForContent(page, contentSelector, { timeout = 12000 } = {}) {
+  // 1) Let the loading placeholder disappear, if one is showing.
+  await page
+    .locator('text=/Cargando/i')
+    .first()
+    .waitFor({ state: 'hidden', timeout })
+    .catch(() => {});
+  // 2) Wait for the real content to be visible.
+  if (contentSelector) {
+    await page
+      .locator(contentSelector)
+      .first()
+      .waitFor({ state: 'visible', timeout })
+      .catch(() => {});
+  }
+  // 3) Small settle for images/fonts.
+  await page.waitForTimeout(400);
 }

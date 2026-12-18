@@ -71,6 +71,13 @@ export class CertificatesController {
     if (!cert || cert.userId !== actor.userId) {
       throw new NotFoundException('Certificate not found');
     }
+    // BUG-007/BUG-022: a revoked certificate is void — the holder cannot
+    // download it either.
+    if (cert.revokedAt) {
+      throw new ForbiddenException(
+        'Este certificado fue revocado y ya no puede descargarse.',
+      );
+    }
     await this.stream(cert.id, res, cert.dc3Folio || cert.code);
   }
 
@@ -120,20 +127,33 @@ export class CertificatesController {
     );
   }
 
-  // Admin — revoke a certificate.
+  // Admin — revoke a certificate. The reason is mandatory (BUG-046): the DTO
+  // rejects a missing or blank one, so no revocation reaches the audit trail
+  // or the holder's notification without an explanation.
   @UseGuards(AuthGuard('jwt'), RolesGuard)
   @Roles(Role.PRINCIPAL_ADMIN)
   @Post(':id/revoke')
   revoke(@Param('id', new ParseUUIDPipe()) id: string, @Body() dto: RevokeCertDto, @Req() req: any) {
-    return this.svc.revoke(id, dto.reason ?? '', req.user as RequestUser);
+    return this.svc.revoke(id, dto.reason, req.user as RequestUser);
   }
 
-  // Public DC-3 PDF by folio / verification code / cert id.
-  // A certificate's folio is itself a hard-to-guess secret; verification
-  // is a legitimate public use-case (STPS format).
+  // Public DC-3 PDF, by unguessable reference only.
+  //
+  // BUG-045: this used to accept the sequential DC-3 folio, so anyone could
+  // walk PCH-2026-000001, 000002, ... and download other people's DC-3 with
+  // their personal data. Only the random verification code (or a folio that
+  // carries the random suffix) resolves here now; the holder downloads their
+  // own copy through the authenticated GET me/:id/pdf route.
   @Get(':folio/pdf')
   async pdfByFolio(@Param('folio') folio: string, @Res() res: Response) {
-    const cert = await this.svc.findByFolio(folio);
+    const cert = await this.svc.findByPublicRef(folio);
+
+    // BUG-007/BUG-022: a revoked certificate must not be downloadable.
+    if (cert?.revokedAt) {
+      throw new ForbiddenException(
+        'Este certificado fue revocado y ya no puede descargarse.',
+      );
+    }
 
     if (cert) {
       await this.stream(cert.id, res, cert.dc3Folio || cert.code);
@@ -171,6 +191,12 @@ export class CertificatesController {
     const user = req.user as RequestUser;
     if (cert.userId !== user.userId && user.role !== 'principal_admin') {
       throw new ForbiddenException('Cannot email this certificate');
+    }
+    // BUG-007/BUG-022: a revoked certificate must not be circulated.
+    if (cert.revokedAt) {
+      throw new ForbiddenException(
+        'Este certificado fue revocado y ya no puede enviarse.',
+      );
     }
     const to = dto.to ?? user.email;
     return this.svc.emailCertificateTo(cert, to);

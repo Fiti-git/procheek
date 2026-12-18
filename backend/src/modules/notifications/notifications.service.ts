@@ -46,8 +46,8 @@ export class NotificationsService {
 
   async markRead(id: string, userId: string) {
     const n = await this.repo.findOne({ where: { id } });
-    if (!n) throw new NotFoundException('Notification not found');
-    if (n.userId !== userId) throw new ForbiddenException('Not your notification');
+    if (!n) throw new NotFoundException('No encontramos esta notificación.');
+    if (n.userId !== userId) throw new ForbiddenException('Esta notificación no te pertenece.');
     if (!n.readAt) {
       n.readAt = new Date();
       await this.repo.save(n);

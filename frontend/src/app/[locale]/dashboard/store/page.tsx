@@ -21,9 +21,6 @@ function StorePageInner() {
   const [enrolledCourseIds, setEnrolledCourseIds] = useState<Set<string>>(
     new Set(),
   );
-  const [enrollmentIdByCourse, setEnrollmentIdByCourse] = useState<
-    Map<string, string>
-  >(new Map());
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [enrolling, setEnrolling] = useState<string | null>(null);
@@ -47,15 +44,10 @@ function StorePageInner() {
           ? (enrRes as { data: EnrollmentRow[] }).data
           : [];
         const ids = new Set<string>();
-        const map = new Map<string, string>();
         list.forEach((e) => {
-          if (e.courseId) {
-            ids.add(e.courseId);
-            map.set(e.courseId, e.id);
-          }
+          if (e.courseId) ids.add(e.courseId);
         });
         setEnrolledCourseIds(ids);
-        setEnrollmentIdByCourse(map);
         setCatalog(catalogRes.filter((c) => c.isActive !== false));
       } catch (err) {
         if (!cancelled) {
@@ -79,15 +71,8 @@ function StorePageInner() {
   const buy = async (course: Course) => {
     setEnrolling(course.id);
     try {
-      const res = await apiPost<{ id?: string }>("/enrollments", {
-        courseId: course.id,
-      });
+      await apiPost("/enrollments", { courseId: course.id });
       setEnrolledCourseIds((prev) => new Set(prev).add(course.id));
-      if (res?.id) {
-        setEnrollmentIdByCourse((prev) =>
-          new Map(prev).set(course.id, res.id as string),
-        );
-      }
       toast({
         title: course.tier === "basico" ? "Inscripción exitosa" : "Compra confirmada",
         description: course.title,
@@ -140,7 +125,6 @@ function StorePageInner() {
         <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-5">
           {catalog.map((c) => {
             const owned = enrolledCourseIds.has(c.id);
-            const enrollmentId = enrollmentIdByCourse.get(c.id) || c.id;
             return (
               <div
                 key={c.id}
@@ -180,7 +164,10 @@ function StorePageInner() {
                     </span>
                     {owned ? (
                       <Link
-                        href={`/dashboard/courses/${enrollmentId}`}
+                        // Course id, not enrollment id: the player resolves its
+                        // param against /courses/:id, so an enrollment id costs
+                        // two 404s on every open (BUG-032).
+                        href={`/dashboard/courses/${c.id}`}
                         className="btn-secondary text-xs py-2 px-3 inline-flex items-center gap-1.5"
                       >
                         <PlayCircle className="h-4 w-4" /> Continuar

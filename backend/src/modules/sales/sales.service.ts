@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -10,6 +11,7 @@ import { VendorProfile, CommissionRule } from './entities/vendor-profile.entity'
 import { SalesLead } from './entities/sales-lead.entity';
 import { SalesDeal } from './entities/sales-deal.entity';
 import { Commission } from './entities/commission.entity';
+import { Appointment } from '../training/entities/appointment.entity';
 import { User } from '../users/user.entity';
 import { Role } from '../../common/roles';
 import { CreateLeadDto } from './dto/create-lead.dto';
@@ -18,6 +20,7 @@ import { CreateDealDto } from './dto/create-deal.dto';
 import { UpdateDealDto } from './dto/update-deal.dto';
 import { UpdateCommissionDto } from './dto/update-commission.dto';
 import { UpdateVendorProfileDto } from './dto/update-vendor-profile.dto';
+import { UpdateAppointmentDto } from '../training/dto/update-appointment.dto';
 
 export interface RequestUser {
   userId: string;
@@ -30,13 +33,33 @@ export interface CommissionCalculation {
   amount: number;
 }
 
+/** Role gate on every sales endpoint. Names no roles the user cannot see. */
+const NO_SALES_ACCESS =
+  'No tienes acceso al módulo de ventas. Si crees que es un error, contacta al administrador.';
+
+/**
+ * Shown for every rejected custom formula. It states what is allowed instead of
+ * repeating what the user typed, so no expression text or evaluation error can
+ * reach the response.
+ */
+const CUSTOM_FORMULA_HELP =
+  'La fórmula personalizada no es válida. Usa solo números, los operadores + - * / % ( ) y las palabras «amount» o «bonus». Por ejemplo: amount * 0.08.';
+
+/**
+ * User-facing messages are Spanish and non-technical: the frontend surfaces
+ * backend error strings verbatim, so no field names, identifiers, stack text or
+ * eval output may appear here. Technical detail goes to the server log instead.
+ */
 @Injectable()
 export class SalesService {
+  private readonly logger = new Logger(SalesService.name);
+
   constructor(
     @InjectRepository(VendorProfile) private readonly profiles: Repository<VendorProfile>,
     @InjectRepository(SalesLead) private readonly leads: Repository<SalesLead>,
     @InjectRepository(SalesDeal) private readonly deals: Repository<SalesDeal>,
     @InjectRepository(Commission) private readonly commissions: Repository<Commission>,
+    @InjectRepository(Appointment) private readonly appointments: Repository<Appointment>,
     @InjectRepository(User) private readonly users: Repository<User>,
   ) {}
 
@@ -50,7 +73,9 @@ export class SalesService {
     mtdVolume: number = 0,
   ): CommissionCalculation {
     if (!rule || typeof rule !== 'object' || !rule.type) {
-      throw new BadRequestException('Invalid commission rule');
+      throw new BadRequestException(
+        'La regla de comisión no es válida. Revisa la configuración del perfil del vendedor.',
+      );
     }
     const r: any = rule;
     switch (r.type) {
@@ -62,7 +87,9 @@ export class SalesService {
         const tiers: Array<{ package: string; pct: number }> = r.package_tiers ?? [];
         const match = tiers.find((t) => t.package === packageName);
         if (!match) {
-          throw new BadRequestException(`No matching package tier for '${packageName}'`);
+          throw new BadRequestException(
+            'La regla de comisión no tiene un porcentaje definido para este paquete. Agrégalo en la calculadora de comisiones.',
+          );
         }
         const pct = Number(match.pct);
         return { pct, amount: round2((amount * pct) / 100) };
@@ -74,7 +101,9 @@ export class SalesService {
           (b) => total >= Number(b.min) && (b.max == null || total <= Number(b.max)),
         );
         if (!match) {
-          throw new BadRequestException('No matching volume bracket');
+          throw new BadRequestException(
+            'La regla de comisión no cubre este monto de venta. Revisa los rangos por volumen en la calculadora de comisiones.',
+          );
         }
         const pct = Number(match.pct);
         return { pct, amount: round2((amount * pct) / 100) };
@@ -84,7 +113,10 @@ export class SalesService {
         return this.evalCustom(expr, amount);
       }
       default:
-        throw new BadRequestException(`Unknown commission rule type: ${r.type}`);
+        this.logger.warn(`Unknown commission rule type: ${String(r.type)}`);
+        throw new BadRequestException(
+          'El tipo de regla de comisión no está reconocido. Vuelve a guardar la regla desde la calculadora de comisiones.',
+        );
     }
   }
 
@@ -96,7 +128,7 @@ export class SalesService {
     const stripped = expr.replace(/amount|bonus/gi, '');
     const allow = /^[\s0-9+\-*/%().]*$/;
     if (!allow.test(stripped)) {
-      throw new BadRequestException('Custom expression contains disallowed characters');
+      throw new BadRequestException(CUSTOM_FORMULA_HELP);
     }
     const tokens = expr.replace(/amount/gi, ' amount ').replace(/bonus/gi, ' bonus ').split(/\s+/);
     for (const t of tokens) {
@@ -104,17 +136,24 @@ export class SalesService {
       if (/^[0-9]+(\.[0-9]+)?$/.test(t)) continue;
       if (/^[+\-*/%()]+$/.test(t)) continue;
       if (t.toLowerCase() === 'amount' || t.toLowerCase() === 'bonus') continue;
-      throw new BadRequestException(`Invalid token in custom expression: ${t}`);
+      throw new BadRequestException(CUSTOM_FORMULA_HELP);
     }
     let commissionAmount: number;
     try {
       const fn = new Function('amount', 'bonus', `"use strict"; return (${expr});`);
       commissionAmount = Number(fn(amount, 0));
     } catch (e: any) {
-      throw new BadRequestException(`Invalid custom expression: ${e?.message ?? e}`);
+      // The raw evaluation error is developer detail (and can echo the
+      // expression back); it stays in the log, never in the response.
+      this.logger.warn(
+        `Custom commission expression failed to evaluate: ${e?.message ?? e}`,
+      );
+      throw new BadRequestException(CUSTOM_FORMULA_HELP);
     }
     if (!Number.isFinite(commissionAmount)) {
-      throw new BadRequestException('Custom expression did not return a finite number');
+      throw new BadRequestException(
+        'La fórmula no produce un monto válido. Revisa la operación e inténtalo de nuevo.',
+      );
     }
     const pct = amount > 0 ? round2((commissionAmount / amount) * 100) : 0;
     return { pct, amount: round2(commissionAmount) };
@@ -151,13 +190,15 @@ export class SalesService {
   // ============================================================
   private assertAdmin(actor: RequestUser) {
     if (actor.role !== Role.PRINCIPAL_ADMIN) {
-      throw new ForbiddenException('Principal admin only');
+      throw new ForbiddenException(
+        'No tienes permiso para realizar esta acción. Solo el administrador puede hacerlo.',
+      );
     }
   }
 
   private assertVendedorOrAdmin(actor: RequestUser) {
     if (actor.role !== Role.PRINCIPAL_ADMIN && actor.role !== Role.VENDEDOR) {
-      throw new ForbiddenException('Vendedor or admin only');
+      throw new ForbiddenException(NO_SALES_ACCESS);
     }
   }
 
@@ -171,14 +212,18 @@ export class SalesService {
     if (actor.role === Role.VENDEDOR) {
       return this.leads.find({ where: { vendedorId: actor.userId }, order: { createdAt: 'DESC' } });
     }
-    throw new ForbiddenException('Insufficient role');
+    throw new ForbiddenException(NO_SALES_ACCESS);
   }
 
   async createLead(dto: CreateLeadDto, actor: RequestUser) {
     this.assertVendedorOrAdmin(actor);
     let vendedorId = actor.userId;
     if (actor.role === Role.PRINCIPAL_ADMIN) {
-      if (!dto.vendedorId) throw new BadRequestException('vendedorId required for admin');
+      if (!dto.vendedorId) {
+        throw new BadRequestException(
+          'Selecciona el vendedor al que se asignará este registro.',
+        );
+      }
       vendedorId = dto.vendedorId;
     }
     const lead = this.leads.create({
@@ -197,9 +242,9 @@ export class SalesService {
 
   async updateLead(id: string, dto: UpdateLeadDto, actor: RequestUser) {
     const lead = await this.leads.findOne({ where: { id } });
-    if (!lead) throw new NotFoundException('Lead not found');
+    if (!lead) throw new NotFoundException('No encontramos este prospecto. Es posible que haya sido eliminado.');
     if (actor.role !== Role.PRINCIPAL_ADMIN && lead.vendedorId !== actor.userId) {
-      throw new ForbiddenException('Cannot update this lead');
+      throw new ForbiddenException('Solo puedes modificar los prospectos asignados a ti.');
     }
     Object.assign(lead, dto);
     if (
@@ -214,9 +259,9 @@ export class SalesService {
 
   async deleteLead(id: string, actor: RequestUser) {
     const lead = await this.leads.findOne({ where: { id } });
-    if (!lead) throw new NotFoundException('Lead not found');
+    if (!lead) throw new NotFoundException('No encontramos este prospecto. Es posible que haya sido eliminado.');
     if (actor.role !== Role.PRINCIPAL_ADMIN && lead.vendedorId !== actor.userId) {
-      throw new ForbiddenException('Cannot delete this lead');
+      throw new ForbiddenException('Solo puedes eliminar los prospectos asignados a ti.');
     }
     await this.leads.delete(id);
     return { id, deleted: true };
@@ -232,14 +277,18 @@ export class SalesService {
     if (actor.role === Role.VENDEDOR) {
       return this.deals.find({ where: { vendedorId: actor.userId }, order: { closedAt: 'DESC' } });
     }
-    throw new ForbiddenException('Insufficient role');
+    throw new ForbiddenException(NO_SALES_ACCESS);
   }
 
   async createDeal(dto: CreateDealDto, actor: RequestUser) {
     this.assertVendedorOrAdmin(actor);
     let vendedorId = actor.userId;
     if (actor.role === Role.PRINCIPAL_ADMIN) {
-      if (!dto.vendedorId) throw new BadRequestException('vendedorId required for admin');
+      if (!dto.vendedorId) {
+        throw new BadRequestException(
+          'Selecciona el vendedor al que se asignará este registro.',
+        );
+      }
       vendedorId = dto.vendedorId;
     }
     // Auto-create a default vendor profile if the vendedor doesn't have one.
@@ -283,15 +332,36 @@ export class SalesService {
       }),
     );
 
+    // A registered sale closes its lead: move the linked lead to
+    // 'cerrado_ganado' so Prospectos and the pipeline KPIs stay in sync.
+    if (deal.leadId) {
+      await this.markLeadWon(deal.leadId, deal.closedAt);
+    }
+
     return deal;
+  }
+
+  /**
+   * Moves a lead to 'cerrado_ganado' when a sale is registered against it.
+   * Leaves an already-closed lead alone so a manual 'cerrado_perdido' is not
+   * silently overwritten by a late deal edit.
+   */
+  private async markLeadWon(leadId: string, closedAt: Date) {
+    const lead = await this.leads.findOne({ where: { id: leadId } });
+    if (!lead) return;
+    if (lead.status === 'cerrado_ganado' || lead.status === 'cerrado_perdido') return;
+    lead.status = 'cerrado_ganado';
+    lead.closedAt = lead.closedAt ?? closedAt ?? new Date();
+    await this.leads.save(lead);
   }
 
   async updateDeal(id: string, dto: UpdateDealDto, actor: RequestUser) {
     const deal = await this.deals.findOne({ where: { id } });
-    if (!deal) throw new NotFoundException('Deal not found');
+    if (!deal) throw new NotFoundException('No encontramos esta venta. Es posible que haya sido eliminada.');
     if (actor.role !== Role.PRINCIPAL_ADMIN && deal.vendedorId !== actor.userId) {
-      throw new ForbiddenException('Cannot update this deal');
+      throw new ForbiddenException('Solo puedes modificar las ventas asignadas a ti.');
     }
+    const previousLeadId = deal.leadId;
     if (dto.leadId !== undefined) deal.leadId = dto.leadId;
     if (dto.buyerCompanyId !== undefined) deal.buyerCompanyId = dto.buyerCompanyId;
     if (dto.buyerName !== undefined) deal.buyerName = dto.buyerName;
@@ -312,14 +382,19 @@ export class SalesService {
         await this.commissions.save(c);
       }
     }
-    return this.deals.save(deal);
+    const saved = await this.deals.save(deal);
+    // Newly linking a lead to an existing sale closes that lead too.
+    if (saved.leadId && saved.leadId !== previousLeadId) {
+      await this.markLeadWon(saved.leadId, saved.closedAt);
+    }
+    return saved;
   }
 
   async deleteDeal(id: string, actor: RequestUser) {
     const deal = await this.deals.findOne({ where: { id } });
-    if (!deal) throw new NotFoundException('Deal not found');
+    if (!deal) throw new NotFoundException('No encontramos esta venta. Es posible que haya sido eliminada.');
     if (actor.role !== Role.PRINCIPAL_ADMIN && deal.vendedorId !== actor.userId) {
-      throw new ForbiddenException('Cannot delete this deal');
+      throw new ForbiddenException('Solo puedes eliminar las ventas asignadas a ti.');
     }
     await this.commissions.delete({ dealId: id });
     await this.deals.delete(id);
@@ -339,16 +414,39 @@ export class SalesService {
     } else if (actor.role === Role.PRINCIPAL_ADMIN) {
       if (filters.vendedorId) where.vendedorId = filters.vendedorId;
     } else {
-      throw new ForbiddenException('Insufficient role');
+      throw new ForbiddenException(NO_SALES_ACCESS);
     }
     if (filters.periodMonth) where.periodMonth = filters.periodMonth;
-    return this.commissions.find({ where, order: { createdAt: 'DESC' } });
+    const rows = await this.commissions.find({ where, order: { createdAt: 'DESC' } });
+
+    // Enrich each row with its deal so the UI can show the client / sale
+    // reference instead of a raw internal id.
+    const dealIds = Array.from(new Set(rows.map((r) => r.dealId).filter(Boolean)));
+    const deals = dealIds.length
+      ? await this.deals.find({ where: dealIds.map((id) => ({ id })) })
+      : [];
+    const byId = new Map(deals.map((d) => [d.id, d]));
+    return rows.map((r) => {
+      const d = byId.get(r.dealId);
+      return {
+        ...r,
+        deal: d
+          ? {
+              id: d.id,
+              buyerName: d.buyerName,
+              package: d.package,
+              amount: Number(d.amount),
+              closedAt: d.closedAt,
+            }
+          : null,
+      };
+    });
   }
 
   async updateCommission(id: string, dto: UpdateCommissionDto, actor: RequestUser) {
     this.assertAdmin(actor);
     const c = await this.commissions.findOne({ where: { id } });
-    if (!c) throw new NotFoundException('Commission not found');
+    if (!c) throw new NotFoundException('No encontramos esta comisión. Es posible que haya sido eliminada.');
     c.status = dto.status;
     if (dto.notes !== undefined) c.notes = dto.notes;
     if (dto.status === 'paid' && !c.paidAt) c.paidAt = new Date();
@@ -374,31 +472,73 @@ export class SalesService {
 
   async getVendorProfile(userId: string, actor: RequestUser) {
     if (actor.role !== Role.PRINCIPAL_ADMIN && actor.userId !== userId) {
-      throw new ForbiddenException('Cannot access this profile');
+      throw new ForbiddenException('Solo puedes consultar tu propio perfil de vendedor.');
     }
     const profile = await this.ensureVendorProfile(userId);
     return profile;
   }
 
+  /**
+   * Admin can change anything. A vendedor can save their own profile, but only
+   * the descriptive fields: quota, commission rule and active flag decide what
+   * they get paid, so those stay with the admin.
+   */
   async updateVendorProfile(userId: string, dto: UpdateVendorProfileDto, actor: RequestUser) {
-    this.assertAdmin(actor);
+    const isAdmin = actor.role === Role.PRINCIPAL_ADMIN;
+    if (!isAdmin && !(actor.role === Role.VENDEDOR && actor.userId === userId)) {
+      throw new ForbiddenException('Solo puedes modificar tu propio perfil de vendedor.');
+    }
     const profile = await this.ensureVendorProfile(userId);
-    Object.assign(profile, {
-      ...dto,
-      commissionRule: (dto.commissionRule as any) ?? profile.commissionRule,
-    });
+    const patch: Partial<VendorProfile> = {};
+    if (dto.bio !== undefined) patch.bio = dto.bio;
+    if (dto.specialties !== undefined) patch.specialties = dto.specialties;
+    if (isAdmin) {
+      if (dto.employeeId !== undefined) patch.employeeId = dto.employeeId;
+      if (dto.hireDate !== undefined) patch.hireDate = dto.hireDate as any;
+      if (dto.quotaMonthly !== undefined) patch.quotaMonthly = dto.quotaMonthly;
+      if (dto.commissionRule !== undefined) {
+        patch.commissionRule = dto.commissionRule as any;
+      }
+      if (dto.isActive !== undefined) patch.isActive = dto.isActive;
+    }
+    Object.assign(profile, patch);
     return this.profiles.save(profile);
   }
 
   // ============================================================
   // Dashboard
   // ============================================================
-  async dashboardSummary(actor: RequestUser) {
+  /**
+   * KPI summary.
+   *
+   * A vendedor always sees their own numbers. The principal admin has no deals
+   * or leads of their own, so by default they see the aggregate of every
+   * vendedor (quota = sum of all vendor quotas); passing `vendedorId` narrows
+   * it to a single seller.
+   */
+  async dashboardSummary(actor: RequestUser, vendedorIdFilter?: string) {
     if (actor.role !== Role.VENDEDOR && actor.role !== Role.PRINCIPAL_ADMIN) {
-      throw new ForbiddenException('Insufficient role');
+      throw new ForbiddenException(NO_SALES_ACCESS);
     }
-    const vendedorId = actor.userId;
-    const profile = await this.profiles.findOne({ where: { userId: vendedorId } });
+    // undefined => aggregate across all vendedores (admin, no filter)
+    let vendedorId: string | undefined;
+    if (actor.role === Role.VENDEDOR) {
+      vendedorId = actor.userId;
+    } else if (vendedorIdFilter) {
+      vendedorId = vendedorIdFilter;
+    }
+
+    const scope = <T extends Record<string, any>>(extra: T) =>
+      (vendedorId ? { vendedorId, ...extra } : extra) as any;
+
+    let quotaMtd = 0;
+    if (vendedorId) {
+      const profile = await this.profiles.findOne({ where: { userId: vendedorId } });
+      quotaMtd = Number(profile?.quotaMonthly ?? 0);
+    } else {
+      const allProfiles = await this.profiles.find({ where: { isActive: true } });
+      quotaMtd = allProfiles.reduce((s, p) => s + Number(p.quotaMonthly ?? 0), 0);
+    }
 
     const now = new Date();
     const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
@@ -406,42 +546,79 @@ export class SalesService {
     const yearStart = new Date(Date.UTC(now.getUTCFullYear(), 0, 1));
 
     const dealsMtd = await this.deals.find({
-      where: { vendedorId, closedAt: Between(monthStart, monthEnd) },
+      where: scope({ closedAt: Between(monthStart, monthEnd) }),
     });
     const soldMtd = dealsMtd.reduce((s, d) => s + Number(d.amount), 0);
 
     const activeLeads = await this.leads.find({
       where: [
-        { vendedorId, status: 'nuevo' },
-        { vendedorId, status: 'contactado' },
-        { vendedorId, status: 'propuesta' },
+        scope({ status: 'nuevo' }),
+        scope({ status: 'contactado' }),
+        scope({ status: 'propuesta' }),
       ],
     });
     const pipelineValue = activeLeads.reduce((s, l) => s + Number(l.expectedAmount ?? 0), 0);
 
     const pendingCommissions = await this.commissions.find({
-      where: [
-        { vendedorId, status: 'pending' },
-        { vendedorId, status: 'approved' },
-      ],
+      where: [scope({ status: 'pending' }), scope({ status: 'approved' })],
     });
     const commissionPending = pendingCommissions.reduce((s, c) => s + Number(c.amount), 0);
 
     const paidCommissions = await this.commissions.find({
-      where: { vendedorId, status: 'paid' },
+      where: scope({ status: 'paid' }),
     });
     const commissionPaidYtd = paidCommissions
       .filter((c) => c.paidAt && c.paidAt >= yearStart)
       .reduce((s, c) => s + Number(c.amount), 0);
 
     return {
-      quota_mtd: Number(profile?.quotaMonthly ?? 0),
+      scope: vendedorId ? 'vendedor' : 'all',
+      vendedor_id: vendedorId ?? null,
+      quota_mtd: round2(quotaMtd),
       sold_mtd: round2(soldMtd),
       pipeline_value: round2(pipelineValue),
       active_leads: activeLeads.length,
       commission_pending: round2(commissionPending),
       commission_paid_ytd: round2(commissionPaidYtd),
     };
+  }
+
+  // ============================================================
+  // Appointments (sales side)
+  // ============================================================
+  /**
+   * Sales appointments only: rows assigned to a vendedor. The trainer listing
+   * (`/training/appointments`) returns capacitador rows the same way, so the
+   * two profiles never see each other's agenda.
+   */
+  async listAppointments(actor: RequestUser) {
+    if (actor.role === Role.PRINCIPAL_ADMIN) {
+      return this.appointments.find({
+        where: { assignedRole: 'vendedor' },
+        order: { scheduledAt: 'DESC' },
+      });
+    }
+    if (actor.role === Role.VENDEDOR) {
+      return this.appointments.find({
+        where: { assignedUserId: actor.userId, assignedRole: 'vendedor' },
+        order: { scheduledAt: 'DESC' },
+      });
+    }
+    throw new ForbiddenException(NO_SALES_ACCESS);
+  }
+
+  async updateAppointment(id: string, dto: UpdateAppointmentDto, actor: RequestUser) {
+    this.assertVendedorOrAdmin(actor);
+    const appt = await this.appointments.findOne({ where: { id } });
+    if (!appt) throw new NotFoundException('No encontramos esta cita. Es posible que haya sido eliminada.');
+    if (appt.assignedRole !== 'vendedor') {
+      throw new ForbiddenException('Esta cita no pertenece a la agenda de ventas.');
+    }
+    if (actor.role !== Role.PRINCIPAL_ADMIN && appt.assignedUserId !== actor.userId) {
+      throw new ForbiddenException('Solo puedes modificar las citas asignadas a ti.');
+    }
+    Object.assign(appt, dto);
+    return this.appointments.save(appt);
   }
 }
 

@@ -4,24 +4,8 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import { Input, Label } from "@/components/ui/Input";
-import { login, type CurrentUser } from "@/lib/api";
-
-function redirectFor(role: CurrentUser["role"]): string {
-  switch (role) {
-    case "vendedor":
-      return "/dashboard/sales";
-    case "capacitador":
-      return "/dashboard/trainer";
-    case "principal_admin":
-      return "/dashboard/reports";
-    case "client":
-    case "client_admin":
-    case "subcontractor":
-      return "/dashboard/team";
-    default:
-      return "/dashboard/courses";
-  }
-}
+import { login } from "@/lib/api";
+import { roleHomePath as redirectFor } from "@/lib/role-home";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 

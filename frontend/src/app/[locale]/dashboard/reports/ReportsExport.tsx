@@ -27,18 +27,25 @@ export function ReportsExport() {
     return () => window.removeEventListener("mousedown", onClick);
   }, [open]);
 
-  const downloadCsv = async (key: string, file: string) => {
-    setOpen(false);
+  const [busy, setBusy] = React.useState<string | null>(null);
+
+  /**
+   * Downloads an authenticated export. The endpoints require a Bearer token,
+   * so we fetch the bytes and save them from a blob rather than navigating.
+   */
+  const download = async (path: string, file: string) => {
+    setBusy(path);
     try {
       const token =
         typeof window !== "undefined"
           ? window.localStorage.getItem("procheck_token")
           : null;
-      const res = await fetch(`${API_URL}/analytics/${key}.csv`, {
+      const res = await fetch(`${API_URL}/analytics/${path}`, {
         headers: token ? { Authorization: `Bearer ${token}` } : {},
       });
       if (!res.ok) throw new Error(`${res.status}`);
       const blob = await res.blob();
+      if (blob.size === 0) throw new Error("El archivo llegó vacío");
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
@@ -47,18 +54,25 @@ export function ReportsExport() {
       a.click();
       a.remove();
       URL.revokeObjectURL(url);
-    } catch (e: any) {
+    } catch (e: unknown) {
       toast({
         title: "No se pudo descargar",
-        description: e?.message,
+        description: e instanceof Error ? e.message : undefined,
         variant: "error",
       });
+    } finally {
+      setBusy(null);
     }
   };
 
-  const exportPdf = () => {
-    toast({ title: "Función próximamente", variant: "info" });
+  const downloadCsv = (key: string, file: string) => {
+    setOpen(false);
+    return download(`${key}.csv`, file);
   };
+
+  // BUG-047: this used to only show a "próximamente" toast even though
+  // GET /analytics/report.pdf already renders the report.
+  const exportPdf = () => download("report.pdf", "reporte-procheck.pdf");
 
   return (
     <div className="flex items-center gap-2">
@@ -87,9 +101,14 @@ export function ReportsExport() {
           </div>
         )}
       </div>
-      <Button variant="secondary" onClick={exportPdf} className="text-xs">
+      <Button
+        variant="secondary"
+        onClick={exportPdf}
+        disabled={busy === "report.pdf"}
+        className="text-xs"
+      >
         <FileText className="h-4 w-4 mr-2 inline" />
-        Exportar PDF
+        {busy === "report.pdf" ? "Generando…" : "Exportar PDF"}
       </Button>
     </div>
   );

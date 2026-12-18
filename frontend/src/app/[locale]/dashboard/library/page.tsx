@@ -40,6 +40,7 @@ type Purchase = {
 
 const CATEGORY_OPTIONS: { value: string; label: string }[] = [
   { value: "", label: "Todas las categorías" },
+  { value: "general", label: "General" },
   { value: "nom_009", label: "NOM-009" },
   { value: "nom_017", label: "NOM-017" },
   { value: "nom_002", label: "NOM-002" },
@@ -85,6 +86,23 @@ function industryLabel(v: string | null): string {
   if (!v) return "";
   const m = INDUSTRY_OPTIONS.find((o) => o.value === v);
   return m ? m.label : v;
+}
+
+// Same labels the Administración → Biblioteca table uses, so the two views
+// never name the same document's category differently (BUG-028).
+const CATEGORY_LABELS: Record<string, string> = {
+  general: "General",
+  nom_009: "NOM-009",
+  nom_017: "NOM-017",
+  nom_002: "NOM-002",
+  nom_019: "NOM-019",
+  nom_036: "NOM-036",
+  other: "Otros",
+};
+
+function categoryLabel(v: string | null | undefined): string {
+  if (!v) return "";
+  return CATEGORY_LABELS[v] ?? v;
 }
 
 function LibraryPageInner() {
@@ -317,6 +335,7 @@ function LibraryPageInner() {
                 : 0;
             const size = formatSize(d.fileSizeBytes);
             const industryStr = industryLabel(d.industry);
+            const categoryStr = categoryLabel(d.category);
             const showThumb = d.thumbnailUrl && !thumbFail.has(d.id);
             return (
               <article
@@ -376,10 +395,15 @@ function LibraryPageInner() {
                       {d.description}
                     </p>
                   )}
+                  {/* Category first and labelled, then the industry — the card
+                      used to show only the unlabelled industry, so it read as
+                      a different category than the admin table (BUG-028). */}
                   <div className="field-mono text-ink-500 mt-2 flex items-center gap-2 flex-wrap">
+                    {categoryStr && <span>{categoryStr}</span>}
+                    {categoryStr && industryStr && <span>·</span>}
+                    {industryStr && <span>Industria: {industryStr}</span>}
+                    {(categoryStr || industryStr) && size && <span>·</span>}
                     {size && <span>{size}</span>}
-                    {size && industryStr && <span>·</span>}
-                    {industryStr && <span>{industryStr}</span>}
                   </div>
 
                   <div className="mt-auto pt-4 flex flex-col gap-2">

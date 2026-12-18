@@ -15,6 +15,55 @@ import { ModuleBlock } from '../courses/module-block.entity';
 
 const MODEL_ID = 'claude-haiku-5-5';
 
+/**
+ * Greetings / chatty lead-ins the generator sometimes copies out of a lesson's
+ * welcome block and into question 1 (BUG-039). The prompt forbids them; this
+ * strips any that slip through, so the student never reads
+ * «¡Hola, bienvenido al curso! ¿Cuál es la calificación mínima…».
+ *
+ * Each pattern is anchored at the start and allows a leading «¡»/«¿». Applied
+ * repeatedly so a stacked greeting ("¡Hola! Bienvenido. ¿Cuál…") is removed in
+ * full.
+ */
+const GREETING_PREFIXES: RegExp[] = [
+  // Leading list numbering / headers: "1.", "1)", "Pregunta 3:".
+  /^\s*(?:pregunta|reactivo)\s*\d*\s*[:.)-]\s*/i,
+  /^\s*\d+\s*[.)-]\s+/,
+  // Greetings and courtesy openers.
+  /^\s*[¡!]*\s*(?:hola|holi|buen[oa]s?\s+(?:d[ií]as|tardes|noches)|saludos|qu[eé]\s+tal|bienvenid[oa]s?)\b[^.!?¿]*[.!?¡]*\s*/i,
+  /^\s*[¡!]*\s*(?:estimad[oa]s?|querid[oa]s?)\s+(?:alumn[oa]s?|participante|estudiante)[^.!?¿]*[.!?]*\s*/i,
+  /^\s*[¡!]*\s*(?:felicidades|felicitaciones|excelente|muy\s+bien|perfecto)\b[^.!?¿]*[.!?¡]*\s*/i,
+  // "Bienvenido al curso …" / "En esta lección aprendiste …" lead-ins.
+  /^\s*[¡!]*\s*(?:bienvenid[oa]s?\s+al\s+curso|ahora\s+vamos\s+a|a\s+continuaci[oó]n|empecemos|comencemos|veamos)\b[^.!?¿]*[.!?¡]*\s*/i,
+  /^\s*(?:claro|por\s+supuesto|aqu[ií]\s+(?:est[aá]|tienes|van))\b[^.!?¿]*[.!?]*\s*/i,
+];
+
+function cleanPrompt(raw: string): string {
+  let text = (raw || '').trim();
+  // Strip surrounding quotes the model sometimes adds.
+  text = text.replace(/^["“”']+|["“”']+$/g, '').trim();
+  for (let pass = 0; pass < 4; pass++) {
+    let changed = false;
+    for (const re of GREETING_PREFIXES) {
+      const next = text.replace(re, '').trim();
+      // Never strip everything: if the greeting *is* the whole prompt, keep
+      // the original so the question is dropped by the validity check below
+      // rather than silently becoming empty.
+      if (next && next !== text) {
+        text = next;
+        changed = true;
+      }
+    }
+    if (!changed) break;
+  }
+  // Re-capitalize when stripping left a lowercase start (e.g. "¿cuál es…").
+  if (/^¿?[a-záéíóúñ]/.test(text)) {
+    const i = text.startsWith('¿') ? 1 : 0;
+    text = text.slice(0, i) + text.charAt(i).toUpperCase() + text.slice(i + 1);
+  }
+  return text.trim();
+}
+
 export interface PracticeQuestion {
   id: string;
   prompt: string;
@@ -115,6 +164,11 @@ export class AiPracticeService {
       'Responde ÚNICAMENTE con un arreglo JSON válido, sin texto adicional ni markdown. Cada elemento:',
       '{"prompt":"<pregunta>","options":[{"id":"a","text":"<opción>"},{"id":"b","text":"<opción>"},{"id":"c","text":"<opción>"},{"id":"d","text":"<opción>"}],"correct":"a","explanation":"<por qué es correcta, 1-2 frases>","topic":"<tema breve>"}',
       'Cada pregunta tiene 3-4 opciones y exactamente una correcta. Español claro de México. No inventes datos fuera del material.',
+      'FORMATO DE CADA PREGUNTA (obligatorio):',
+      '- "prompt" debe contener ÚNICAMENTE la pregunta de examen.',
+      '- PROHIBIDO iniciar con saludos o frases de cortesía como «¡Hola!», «Bienvenido al curso», «Buenos días», «Estimado alumno», «¡Felicidades!» o cualquier texto conversacional.',
+      '- PROHIBIDO incluir numeración («1.», «Pregunta 1:»), encabezados o comentarios: solo el enunciado.',
+      '- El material de estudio puede contener saludos de bienvenida; NO los copies en las preguntas.',
       this.policy.buildGuardrails(policy),
     ].join('\n');
 
@@ -413,7 +467,8 @@ export class AiPracticeService {
     if (!Array.isArray(arr) || arr.length === 0) return [];
     const out: any[] = [];
     for (const item of arr as any[]) {
-      const prompt = typeof item?.prompt === 'string' ? item.prompt.trim() : '';
+      const prompt =
+        typeof item?.prompt === 'string' ? cleanPrompt(item.prompt) : '';
       // Normalize option ids to a,b,c,d regardless of what the model sent, so
       // the "correct" reference always resolves.
       const options = Array.isArray(item?.options)

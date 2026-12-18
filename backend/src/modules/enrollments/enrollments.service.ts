@@ -11,12 +11,28 @@ import { Role } from '../../common/roles';
 import { User } from '../users/user.entity';
 import { Course } from '../courses/course.entity';
 import { CourseModule } from '../courses/course-module.entity';
+import { ModuleBlock } from '../courses/module-block.entity';
+import { BlockCompletion } from './block-completion.entity';
 import { CertificatesService } from '../certificates/certificates.service';
+import { latestEnrollmentPerCourse } from '../../common/latest-enrollments';
 
 export interface RequestUser {
   userId: string;
   email: string;
   role: Role;
+}
+
+/** An enrollment of the requesting user, enriched with its completion counts. */
+export interface MyEnrollment extends Enrollment {
+  /** Alias of progressPct, for clients that read `progress`. */
+  progress: number;
+  /** Completed content modules (the final exam is excluded). */
+  modulesCompleted: number;
+  /** Content modules in the course (the final exam is excluded). */
+  totalModules: number;
+  isCompleted: boolean;
+  /** ISO timestamp of the learner's most recent completion, or null. */
+  lastActivityAt: string | null;
 }
 
 @Injectable()
@@ -28,8 +44,41 @@ export class EnrollmentsService {
     @InjectRepository(CourseModule) private readonly modules: Repository<CourseModule>,
     @InjectRepository(ModuleCompletion) private readonly completions: Repository<ModuleCompletion>,
     @InjectRepository(VideoWatch) private readonly watches: Repository<VideoWatch>,
+    @InjectRepository(ModuleBlock) private readonly blocks: Repository<ModuleBlock>,
+    @InjectRepository(BlockCompletion)
+    private readonly blockCompletions: Repository<BlockCompletion>,
     private readonly certificates: CertificatesService,
   ) {}
+
+  /**
+   * Of the given modules, the ones that actually have authored blocks.
+   *
+   * Only these can gate sequential access: a ModuleCompletion row is written
+   * only once every block of a module is complete, so a module with zero
+   * blocks can never earn one. Requiring it would lock the rest of the course
+   * permanently — and on production every one of the 7 real courses ships an
+   * empty "Módulo 3 — Contenido técnico y procedimientos", while FREE-8854 has
+   * no blocks at all. Mirrors assertExamUnlocked in courses.controller.ts and
+   * assertModuleUnlocked in blocks.service.ts so all gates agree.
+   *
+   * One grouped count query rather than one per module.
+   */
+  private async modulesWithBlocks(
+    candidates: CourseModule[],
+  ): Promise<CourseModule[]> {
+    if (candidates.length === 0) return [];
+    const counts = await this.blocks
+      .createQueryBuilder('b')
+      .select('b.module_id', 'moduleId')
+      .addSelect('COUNT(*)', 'count')
+      .where('b.module_id IN (:...ids)', { ids: candidates.map((m) => m.id) })
+      .groupBy('b.module_id')
+      .getRawMany<{ moduleId: string; count: string }>();
+    const withBlocks = new Set(
+      counts.filter((r) => Number(r.count) > 0).map((r) => r.moduleId),
+    );
+    return candidates.filter((m) => withBlocks.has(m.id));
+  }
 
   async getVideoWatch(enrollmentId: string, moduleId: string, actor: RequestUser) {
     const enr = await this.repo.findOne({ where: { id: enrollmentId } });
@@ -119,6 +168,31 @@ export class EnrollmentsService {
     const module = await this.modules.findOne({ where: { id: moduleId, courseId: enr.courseId } });
     if (!module) throw new NotFoundException('Module not part of this course');
 
+    // Sequential unlocking (BUG-038): a module cannot be completed while an
+    // earlier module of the same course is still outstanding. Admins acting
+    // on someone else's enrollment are exempt (remediation / corrections).
+    if (actor.role !== Role.PRINCIPAL_ADMIN) {
+      const doneRows = await this.completions.find({ where: { enrollmentId } });
+      const doneIds = new Set(doneRows.map((c) => c.moduleId));
+      // Re-completing a module the learner already finished is always allowed.
+      if (!doneIds.has(moduleId)) {
+        const all = await this.modules.find({
+          where: { courseId: enr.courseId },
+          order: { position: 'ASC' },
+        });
+        // Empty modules can never be completed, so they must not gate.
+        const required = await this.modulesWithBlocks(
+          all.filter((m) => m.position < module.position),
+        );
+        const firstPending = required.find((m) => !doneIds.has(m.id));
+        if (firstPending) {
+          throw new ForbiddenException(
+            `Completa primero el módulo ${firstPending.position}: ${firstPending.titleEs}`,
+          );
+        }
+      }
+    }
+
     const existing = await this.completions.findOne({ where: { enrollmentId, moduleId } });
     if (!existing) {
       await this.completions.save(this.completions.create({ enrollmentId, moduleId }));
@@ -196,8 +270,101 @@ export class EnrollmentsService {
     return this.repo.save(entity);
   }
 
-  listMine(actor: RequestUser): Promise<Enrollment[]> {
-    return this.repo.find({ where: { userId: actor.userId }, order: { enrolledAt: 'DESC' } });
+  /**
+   * The learner's own enrollments — ONE row per course, enriched with the
+   * module-completion counts that back the percentage.
+   *
+   * Every figure here is derived from rows keyed by this enrollment's id,
+   * and enrollment ids are only ever fetched with `userId: actor.userId`, so
+   * the response cannot carry another user's progress (BUG-031). The counts
+   * are included so the UI can render "Module N of M" from the same source as
+   * the percentage instead of a second, divergent client-side tally
+   * (BUG-018).
+   */
+  async listMine(actor: RequestUser): Promise<MyEnrollment[]> {
+    const rows = await this.repo.find({
+      where: { userId: actor.userId },
+      order: { enrolledAt: 'DESC' },
+    });
+
+    // Collapse recertifications / historical rows to the row that represents
+    // the learner's current standing in each course.
+    const deduped = latestEnrollmentPerCourse(rows);
+
+    const out: MyEnrollment[] = [];
+    for (const enr of deduped) {
+      const allModules = await this.modules.find({
+        where: { courseId: enr.courseId },
+        order: { position: 'ASC' },
+      });
+      // Course-content progress EXCLUDES the final exam (the last module by
+      // convention), because passing the exam is what issues the DC-3 — it is
+      // the step after the content, not part of it. certificateProgress() in
+      // ai-study-plan uses the same denominator; they disagreed before, so
+      // NOM-001 at 4/5 read 80% on the card and 100% on "Camino a tu
+      // certificado" (BUG-018).
+      // `slice(0, -1)` drops the exam, matching certificateProgress exactly —
+      // including the degenerate case of a course with a single module, which
+      // then has no content modules and so reports 0 of 0.
+      const lessonModules = allModules.slice(0, Math.max(0, allModules.length - 1));
+      const lessonModuleIds = new Set(lessonModules.map((m) => m.id));
+      const totalModules = lessonModules.length;
+
+      const completionRows = await this.completions.find({
+        where: { enrollmentId: enr.id },
+      });
+      const completedContent = completionRows.filter((c) =>
+        lessonModuleIds.has(c.moduleId),
+      ).length;
+
+      // When the learner last did anything in this course. Lets the dashboard
+      // resume the course they most recently studied rather than the one with
+      // the highest percentage (BUG-033). Block completions matter as much as
+      // module completions here: studying a lesson without finishing the whole
+      // module is still the most recent activity, and that was exactly the
+      // reported case ("the last studied lesson was from NOM-017").
+      const lastBlock = await this.blockCompletions
+        .createQueryBuilder('bc')
+        .select('MAX(bc.completed_at)', 'max')
+        .where('bc.enrollment_id = :id', { id: enr.id })
+        .getRawOne<{ max: Date | string | null }>();
+      const stamps = [
+        ...completionRows.map((c) => new Date(c.completedAt).getTime()),
+        ...(lastBlock?.max ? [new Date(lastBlock.max).getTime()] : []),
+      ].filter((t) => Number.isFinite(t) && t > 0);
+      const lastActivityAt =
+        stamps.length > 0 ? new Date(Math.max(...stamps)).toISOString() : null;
+
+      const isCompleted =
+        enr.status === 'completed' || (enr.progressPct ?? 0) >= 100;
+      // A passed course counts all its content as done even where per-module
+      // rows are missing (bulk imports, older enrollments) — again matching
+      // certificateProgress, so both screens report the same N of M.
+      const modulesCompleted = isCompleted ? totalModules : completedContent;
+      // Single source of truth for the bar: the stored percentage, floored by
+      // what the learner has actually completed. Completion of the course is
+      // decided by the exam (status), never by the client.
+      const derived =
+        totalModules > 0
+          ? Math.round((modulesCompleted / totalModules) * 100)
+          : 0;
+      const progressPct = isCompleted
+        ? 100
+        : Math.min(99, Math.max(enr.progressPct ?? 0, derived));
+
+      out.push({
+        ...enr,
+        progressPct,
+        lastActivityAt,
+        // Legacy alias: several screens read `progress`. Keep both in step so
+        // a client reading either gets the same (correct) number.
+        progress: progressPct,
+        modulesCompleted,
+        totalModules,
+        isCompleted,
+      });
+    }
+    return out;
   }
 
   async bulkAssign(
@@ -252,7 +419,7 @@ export class EnrollmentsService {
     return { courseId, assigned: created.length, skipped, enrollmentIds: created };
   }
 
-  async list(actor: RequestUser): Promise<Enrollment[]> {
+  async list(actor: RequestUser): Promise<Enrollment[] | MyEnrollment[]> {
     if (actor.role === Role.PRINCIPAL_ADMIN) {
       return this.repo.find({ order: { enrolledAt: 'DESC' } });
     }

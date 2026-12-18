@@ -56,14 +56,14 @@ export class SupportService {
   }
 
   async listAll(actor: RequestUser) {
-    if (actor.role !== Role.PRINCIPAL_ADMIN) throw new ForbiddenException('Admins only');
+    if (actor.role !== Role.PRINCIPAL_ADMIN) throw new ForbiddenException('Solo el personal administrativo puede realizar esta acción.');
     return this.repo.find({ order: { createdAt: 'DESC' }, take: 200 });
   }
 
   async update(id: string, dto: UpdateTicketDto, actor: RequestUser) {
     const ticket = await this.repo.findOne({ where: { id } });
-    if (!ticket) throw new NotFoundException('Ticket not found');
-    if (actor.role !== Role.PRINCIPAL_ADMIN) throw new ForbiddenException('Admins only');
+    if (!ticket) throw new NotFoundException('No encontramos este ticket de soporte.');
+    if (actor.role !== Role.PRINCIPAL_ADMIN) throw new ForbiddenException('Solo el personal administrativo puede realizar esta acción.');
 
     if (dto.status) {
       ticket.status = dto.status;

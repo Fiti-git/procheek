@@ -760,10 +760,14 @@ export function ScenarioBlock({ block, onComplete }: BlockProps) {
   const choose = (opt: ScenarioOption) => {
     setPicked(opt);
     const isTerminal = !opt.next;
-    if (isTerminal && !finished) {
-      setFinished(true);
-      onComplete({ outcome: opt.outcome ?? "good", stepId: step?.id });
-    }
+    if (!isTerminal || finished) return;
+    const outcome = opt.outcome ?? "good";
+    // Only a safe ending completes the scenario (BUG-037). Reaching a "bad"
+    // ending is the wrong answer, so the learner must restart and choose
+    // again rather than have the block marked done.
+    if (outcome === "bad") return;
+    setFinished(true);
+    onComplete({ outcome, stepId: step?.id });
   };
 
   const advance = () => {

@@ -73,3 +73,6 @@ primary-actions.json
 /Client_observetion/
 # Local backend run log
 backend/tmp-backend.log
+
+# Internal QA scaffolding (bug briefs, verdicts, client bug data) - local only
+/qa/

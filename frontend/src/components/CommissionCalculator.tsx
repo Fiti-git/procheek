@@ -190,7 +190,7 @@ export function CommissionCalculator({
       });
       setToast("Regla de comisión guardada.");
     } catch (e) {
-      setToast(`Error: ${(e as Error).message}`);
+      setToast(`No pudimos guardar la regla. ${(e as Error).message}`);
     } finally {
       setSaving(false);
       setTimeout(() => setToast(null), 3500);

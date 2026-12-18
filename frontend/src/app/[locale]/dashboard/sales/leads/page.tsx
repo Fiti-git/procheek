@@ -15,7 +15,7 @@ type Lead = {
   contactEmail?: string | null;
   contactPhone?: string | null;
   status: string;
-  expectedAmount: number;
+  expectedAmount: number | null;
   industry: string;
   notes: string;
   createdAt: string;
@@ -27,6 +27,35 @@ type Vendor = {
   firstName?: string;
   lastName?: string;
   role: string;
+};
+
+// Same taxonomy as the course catalog, so Prospectos and Cursos agree on what
+// an industry is. Free text was producing duplicates like
+// «construccion» / «Construcción».
+const INDUSTRIES: { id: string; label: string }[] = [
+  { id: "construccion", label: "Construcción" },
+  { id: "quimica", label: "Química" },
+  { id: "metalmecanica", label: "Metal-mecánica" },
+  { id: "mineria", label: "Minería" },
+  { id: "general", label: "Otros" },
+];
+
+const industryLabel = (id: string) =>
+  INDUSTRIES.find((i) => i.id === id)?.label || id;
+
+/** Digits, spaces, dashes, parentheses and a leading +. Letters are rejected. */
+const PHONE_ALLOWED = /^[+]?[\d\s()-]*$/;
+const sanitizePhone = (v: string) => v.replace(/[^\d\s()+-]/g, "");
+
+/**
+ * Keeps the amount as a string so an empty field stays empty. Storing it as a
+ * number forced a literal "0" into the input, which is what made typed digits
+ * append to a leading zero.
+ */
+const sanitizeAmount = (v: string) => {
+  const cleaned = v.replace(/[^\d.]/g, "");
+  const [whole, ...rest] = cleaned.split(".");
+  return rest.length ? `${whole}.${rest.join("").slice(0, 2)}` : whole;
 };
 
 const STATUSES = [
@@ -51,7 +80,8 @@ type FormState = {
   contactEmail: string;
   contactPhone: string;
   industry: string;
-  expectedAmount: number;
+  /** Kept as a string: "" means "no amount", not 0. See sanitizeAmount. */
+  expectedAmount: string;
   notes: string;
   status: string;
   vendedorId: string;
@@ -63,7 +93,7 @@ const EMPTY_FORM: FormState = {
   contactEmail: "",
   contactPhone: "",
   industry: "",
-  expectedAmount: 0,
+  expectedAmount: "",
   notes: "",
   status: "nuevo",
   vendedorId: "",
@@ -94,7 +124,7 @@ function LeadsPageInner() {
       const d = await apiGet<Lead[]>("/sales/leads");
       setLeads(Array.isArray(d) ? d : []);
     } catch (e) {
-      setErr((e as Error).message);
+      setErr(`No pudimos cargar tus prospectos. ${(e as Error).message}`);
     }
   };
 
@@ -151,6 +181,19 @@ function LeadsPageInner() {
     if (isAdmin && !form.vendedorId) {
       errs.vendedorId = "Selecciona un vendedor";
     }
+    if (form.contactPhone.trim()) {
+      if (!PHONE_ALLOWED.test(form.contactPhone.trim())) {
+        errs.contactPhone = "Solo números";
+      } else if (form.contactPhone.replace(/\D/g, "").length < 10) {
+        errs.contactPhone = "Debe tener al menos 10 dígitos";
+      }
+    }
+    if (form.expectedAmount !== "") {
+      const n = Number(form.expectedAmount);
+      if (!Number.isFinite(n) || n < 0) {
+        errs.expectedAmount = "Debe ser un monto positivo";
+      }
+    }
     setFieldErrs(errs);
     return Object.keys(errs).length === 0;
   };
@@ -163,8 +206,9 @@ function LeadsPageInner() {
       const payload: Record<string, unknown> = {
         companyName: form.companyName.trim(),
         contactName: form.contactName.trim(),
-        industry: form.industry.trim() || undefined,
-        expectedAmount: form.expectedAmount || undefined,
+        industry: form.industry || undefined,
+        expectedAmount:
+          form.expectedAmount === "" ? undefined : Number(form.expectedAmount),
         notes: form.notes.trim() || undefined,
         status: form.status,
       };
@@ -178,10 +222,11 @@ function LeadsPageInner() {
       resetForm();
       load();
     } catch (e) {
-      const msg = (e as Error).message || "No se pudo crear el prospecto";
+      const msg = (e as Error).message || "No se pudo crear el prospecto.";
       setFormErr(msg);
-      // Surface known backend validation to the right field.
-      if (/vendedorId/i.test(msg)) {
+      // Surface the backend's "pick a seller" validation on the right field.
+      // Matches the Spanish message the API now returns.
+      if (/vendedor/i.test(msg)) {
         setFieldErrs((f) => ({ ...f, vendedorId: msg }));
       }
     } finally {
@@ -217,7 +262,10 @@ function LeadsPageInner() {
       contactEmail: l.contactEmail || "",
       contactPhone: l.contactPhone || "",
       industry: l.industry || "",
-      expectedAmount: Number(l.expectedAmount) || 0,
+      expectedAmount:
+        l.expectedAmount === null || l.expectedAmount === undefined
+          ? ""
+          : String(Number(l.expectedAmount) || 0),
       notes: l.notes || "",
       status: l.status,
       vendedorId: "",
@@ -226,6 +274,23 @@ function LeadsPageInner() {
 
   const submitEdit = async () => {
     if (!editing) return;
+    const phoneDigits = editForm.contactPhone.replace(/\D/g, "");
+    if (editForm.contactPhone.trim() && phoneDigits.length < 10) {
+      toast({
+        title: "Teléfono inválido",
+        description: "Debe tener al menos 10 dígitos.",
+        variant: "error",
+      });
+      return;
+    }
+    if (editForm.expectedAmount !== "" && Number(editForm.expectedAmount) < 0) {
+      toast({
+        title: "Monto inválido",
+        description: "El monto estimado debe ser positivo.",
+        variant: "error",
+      });
+      return;
+    }
     setEditSaving(true);
     try {
       const payload: Record<string, unknown> = {
@@ -233,8 +298,11 @@ function LeadsPageInner() {
         contactName: editForm.contactName.trim(),
         contactEmail: editForm.contactEmail.trim() || undefined,
         contactPhone: editForm.contactPhone.trim() || undefined,
-        industry: editForm.industry.trim() || undefined,
-        expectedAmount: editForm.expectedAmount || undefined,
+        industry: editForm.industry || undefined,
+        expectedAmount:
+          editForm.expectedAmount === ""
+            ? undefined
+            : Number(editForm.expectedAmount),
         notes: editForm.notes.trim() || undefined,
         status: editForm.status,
       };
@@ -394,34 +462,58 @@ function LeadsPageInner() {
               <Label>Teléfono del contacto</Label>
               <Input
                 type="tel"
+                inputMode="tel"
                 value={form.contactPhone}
                 onChange={(e) =>
-                  setForm({ ...form, contactPhone: e.target.value })
+                  setForm({
+                    ...form,
+                    contactPhone: sanitizePhone(e.target.value),
+                  })
                 }
                 placeholder="+52 55 1234 5678"
+                aria-invalid={!!fieldErrs.contactPhone}
               />
+              {fieldErrs.contactPhone && (
+                <p className="mt-1 text-xs text-red-600">
+                  {fieldErrs.contactPhone}
+                </p>
+              )}
             </div>
             <div>
               <Label>Industria</Label>
-              <Input
+              <select
                 value={form.industry}
-                onChange={(e) =>
-                  setForm({ ...form, industry: e.target.value })
-                }
-              />
+                onChange={(e) => setForm({ ...form, industry: e.target.value })}
+                className="w-full bg-white border border-line rounded-lg px-3.5 py-2.5 text-sm text-ink-800 focus:outline-none focus:border-ink focus:ring-4 focus:ring-ink/10"
+              >
+                <option value="">— Selecciona una industria —</option>
+                {INDUSTRIES.map((i) => (
+                  <option key={i.id} value={i.id}>
+                    {i.label}
+                  </option>
+                ))}
+              </select>
             </div>
             <div>
               <Label>Monto estimado (MXN)</Label>
               <Input
-                type="number"
+                type="text"
+                inputMode="decimal"
                 value={form.expectedAmount}
                 onChange={(e) =>
                   setForm({
                     ...form,
-                    expectedAmount: Number(e.target.value) || 0,
+                    expectedAmount: sanitizeAmount(e.target.value),
                   })
                 }
+                placeholder="0"
+                aria-invalid={!!fieldErrs.expectedAmount}
               />
+              {fieldErrs.expectedAmount && (
+                <p className="mt-1 text-xs text-red-600">
+                  {fieldErrs.expectedAmount}
+                </p>
+              )}
             </div>
             <div className="md:col-span-2">
               <Label>Notas</Label>
@@ -538,9 +630,11 @@ function LeadsPageInner() {
                     </div>
                   )}
                 </td>
-                <td className="px-5 py-3 text-ink-500">{l.industry}</td>
+                <td className="px-5 py-3 text-ink-500">
+                  {l.industry ? industryLabel(l.industry) : "—"}
+                </td>
                 <td className="px-5 py-3 text-right field-mono text-ink-900">
-                  {mx(l.expectedAmount)}
+                  {mx(Number(l.expectedAmount) || 0)}
                 </td>
                 <td className="px-5 py-3">
                   <select
@@ -632,32 +726,55 @@ function LeadsPageInner() {
               <div>
                 <Label>Teléfono</Label>
                 <Input
+                  type="tel"
+                  inputMode="tel"
                   value={editForm.contactPhone}
                   onChange={(e) =>
-                    setEditForm({ ...editForm, contactPhone: e.target.value })
+                    setEditForm({
+                      ...editForm,
+                      contactPhone: sanitizePhone(e.target.value),
+                    })
                   }
                 />
               </div>
               <div>
                 <Label>Industria</Label>
-                <Input
+                <select
                   value={editForm.industry}
                   onChange={(e) =>
                     setEditForm({ ...editForm, industry: e.target.value })
                   }
-                />
+                  className="w-full bg-white border border-line rounded-lg px-3.5 py-2.5 text-sm text-ink-800 focus:outline-none focus:border-ink focus:ring-4 focus:ring-ink/10"
+                >
+                  <option value="">— Selecciona una industria —</option>
+                  {INDUSTRIES.map((i) => (
+                    <option key={i.id} value={i.id}>
+                      {i.label}
+                    </option>
+                  ))}
+                  {/* Legacy free-text value: keep it selectable so editing an
+                      older lead doesn't silently wipe its industry. */}
+                  {editForm.industry &&
+                    !INDUSTRIES.some((i) => i.id === editForm.industry) && (
+                      <option value={editForm.industry}>
+                        {editForm.industry}
+                      </option>
+                    )}
+                </select>
               </div>
               <div>
                 <Label>Monto estimado</Label>
                 <Input
-                  type="number"
+                  type="text"
+                  inputMode="decimal"
                   value={editForm.expectedAmount}
                   onChange={(e) =>
                     setEditForm({
                       ...editForm,
-                      expectedAmount: Number(e.target.value) || 0,
+                      expectedAmount: sanitizeAmount(e.target.value),
                     })
                   }
+                  placeholder="0"
                 />
               </div>
               <div className="md:col-span-2">
@@ -720,7 +837,10 @@ function LeadsPageInner() {
             <DetailRow label="Contacto" value={detail.contactName} />
             <DetailRow label="Correo" value={detail.contactEmail || "Sin dato"} />
             <DetailRow label="Teléfono" value={detail.contactPhone || "Sin dato"} />
-            <DetailRow label="Industria" value={detail.industry || "Sin dato"} />
+            <DetailRow
+              label="Industria"
+              value={detail.industry ? industryLabel(detail.industry) : "Sin dato"}
+            />
             <DetailRow
               label="Monto estimado"
               value={mx(Number(detail.expectedAmount) || 0)}

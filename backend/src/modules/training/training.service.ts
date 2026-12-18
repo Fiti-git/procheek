@@ -132,15 +132,28 @@ export class TrainingService {
     return this.appointments.save(appt);
   }
 
+  /**
+   * Training appointments only: rows assigned to a capacitador. Sales
+   * appointments live behind `/sales/appointments`, so the two profiles never
+   * see each other's agenda (a vendedor hitting this endpoint gets nothing).
+   */
   async listAppointments(actor: RequestUser) {
     if (actor.role === Role.PRINCIPAL_ADMIN) {
-      return this.appointments.find({ order: { scheduledAt: 'DESC' } });
-    }
-    if (actor.role === Role.VENDEDOR || actor.role === Role.CAPACITADOR) {
       return this.appointments.find({
-        where: { assignedUserId: actor.userId },
+        where: { assignedRole: 'capacitador' },
         order: { scheduledAt: 'DESC' },
       });
+    }
+    if (actor.role === Role.CAPACITADOR) {
+      return this.appointments.find({
+        where: { assignedUserId: actor.userId, assignedRole: 'capacitador' },
+        order: { scheduledAt: 'DESC' },
+      });
+    }
+    if (actor.role === Role.VENDEDOR) {
+      // Kept allowed for backward compatibility, but a vendedor's agenda is
+      // served by /sales/appointments.
+      return [];
     }
     throw new ForbiddenException('Insufficient role');
   }
@@ -209,6 +222,18 @@ export class TrainingService {
     if (actor.role !== Role.PRINCIPAL_ADMIN && s.capacitadorId !== actor.userId) {
       throw new ForbiddenException('Cannot update this session');
     }
+    // A delivered session is a compliance record (it backs the DC-3), so it
+    // cannot be walked back to scheduled or cancelled. Its details may still be
+    // corrected.
+    if (
+      s.status === 'delivered' &&
+      dto.status !== undefined &&
+      dto.status !== 'delivered'
+    ) {
+      throw new BadRequestException(
+        'Una sesión ya impartida no se puede cancelar ni reagendar',
+      );
+    }
     Object.assign(s, {
       ...dto,
       scheduledAt: dto.scheduledAt ? new Date(dto.scheduledAt) : s.scheduledAt,
@@ -226,6 +251,13 @@ export class TrainingService {
     if (actor.role !== Role.PRINCIPAL_ADMIN && s.capacitadorId !== actor.userId) {
       throw new ForbiddenException('Cannot delete this session');
     }
+    // Delivered sessions back the DC-3 record; only the principal admin may
+    // remove one.
+    if (s.status === 'delivered' && actor.role !== Role.PRINCIPAL_ADMIN) {
+      throw new BadRequestException(
+        'Una sesión ya impartida no se puede eliminar; contacta al administrador',
+      );
+    }
     await this.sessions.delete(id);
     return { id, deleted: true };
   }
@@ -239,6 +271,9 @@ export class TrainingService {
       return {
         userId: actor.userId,
         aceRegistration: '',
+        stpsRegistration: '',
+        rfc: '',
+        hourlyRate: 0,
         specialties: [] as string[],
         bio: '',
         availability: {} as Record<string, unknown>,
@@ -274,29 +309,89 @@ export class TrainingService {
   // ============================================================
   // Dashboard
   // ============================================================
+
+  /**
+   * First and last instant (as UTC Date objects) of the calendar month that
+   * `ref` falls in, measured in the business timezone. Using plain
+   * `Date.UTC(...)` month boundaries mis-bucketed sessions delivered in the
+   * evening of the last local day of a month, which read as the 1st in UTC.
+   */
+  private localMonthRangeUtc(ref: Date, timeZone = TrainingService.BUSINESS_TZ) {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: false,
+    }).formatToParts(ref);
+    const get = (t: string) => Number(parts.find((p) => p.type === t)?.value ?? 0);
+    const year = get('year');
+    const month = get('month'); // 1-12
+
+    // Offset of the zone at `ref`, derived from the difference between the
+    // local wall clock and the UTC instant.
+    const asUtc = Date.UTC(
+      year,
+      month - 1,
+      get('day'),
+      get('hour') % 24,
+      get('minute'),
+      get('second'),
+    );
+    const offsetMs = asUtc - Math.floor(ref.getTime() / 1000) * 1000;
+
+    const start = new Date(Date.UTC(year, month - 1, 1) - offsetMs);
+    const end = new Date(Date.UTC(year, month, 1) - offsetMs - 1);
+    return { start, end };
+  }
+
+  private static readonly BUSINESS_TZ = 'America/Mexico_City';
+
   async dashboardSummary(actor: RequestUser) {
     if (actor.role !== Role.CAPACITADOR && actor.role !== Role.PRINCIPAL_ADMIN) {
       throw new ForbiddenException('Insufficient role');
     }
-    const capacitadorId = actor.userId;
-    const now = new Date();
-    const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
-    const monthEnd = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
+    // The principal admin does not own sessions, so scoping the KPIs to their
+    // own user id always returned zeros. Admin sees the whole operation; a
+    // capacitador only their own sessions.
+    const isAdmin = actor.role === Role.PRINCIPAL_ADMIN;
+    const ownerScope = isAdmin ? {} : { capacitadorId: actor.userId };
 
-    const mtdSessions = await this.sessions.find({
-      where: { capacitadorId, scheduledAt: Between(monthStart, monthEnd) },
+    // The month window is computed in the business timezone (America/Mexico_City,
+    // UTC-6) and then expressed as UTC instants, so a session delivered late on
+    // the last local day of the month is not pushed into the next month (and a
+    // session delivered in the first local hours of a month is not pulled back).
+    const { start: monthStart, end: monthEnd } = this.localMonthRangeUtc(new Date());
+
+    // A session counts for the month it was DELIVERED in; one still scheduled
+    // counts for the month it is scheduled in. Filtering everything by
+    // scheduledAt hid sessions scheduled months ago but delivered this month.
+    const candidates = await this.sessions.find({
+      where: [
+        { ...ownerScope, scheduledAt: Between(monthStart, monthEnd) },
+        { ...ownerScope, deliveredAt: Between(monthStart, monthEnd) },
+      ] as any,
     });
+    const inMonth = (d: Date | null | undefined) =>
+      !!d && d.getTime() >= monthStart.getTime() && d.getTime() <= monthEnd.getTime();
+    const mtdSessions = candidates.filter((s) =>
+      s.status === 'delivered' ? inMonth(s.deliveredAt) : inMonth(s.scheduledAt),
+    );
     const hoursDelivered = mtdSessions
       .filter((s) => s.status === 'delivered')
       .reduce((sum, s) => sum + Number(s.durationHours ?? 0), 0);
     const totalAttendees = mtdSessions.reduce((sum, s) => sum + (s.attendeeCount ?? 0), 0);
     const avgAttendees = mtdSessions.length > 0 ? totalAttendees / mtdSessions.length : 0;
 
+    const apptScope = isAdmin ? {} : { assignedUserId: actor.userId };
     const upcoming = await this.appointments.count({
       where: [
-        { assignedUserId: capacitadorId, status: 'requested' },
-        { assignedUserId: capacitadorId, status: 'confirmed' },
-      ],
+        { ...apptScope, status: 'requested' },
+        { ...apptScope, status: 'confirmed' },
+      ] as any,
     });
 
     return {

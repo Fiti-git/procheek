@@ -19,22 +19,25 @@ const PURPOSE_LABEL: Record<string, string> = {
   demo: "Demo",
   consulting: "Consultoría",
   training: "Capacitación",
+  follow_up: "Seguimiento",
 };
 
 function statusPill(s: string) {
+  // Keys must match the Appointment entity: requested | confirmed | completed
+  // | canceled | no_show (one 'l' in canceled).
   const map: Record<string, string> = {
-    scheduled: "bg-blue-50 text-blue-700",
+    requested: "bg-blue-50 text-blue-700",
     confirmed: "bg-emerald-50 text-emerald-700",
-    cancelled: "bg-red-50 text-red-700",
+    canceled: "bg-red-50 text-red-700",
     completed: "bg-canvas-2 text-ink-700",
-    pending: "bg-amber-50 text-amber-700",
+    no_show: "bg-amber-50 text-amber-700",
   };
   const label: Record<string, string> = {
-    scheduled: "Agendada",
+    requested: "Solicitada",
     confirmed: "Confirmada",
-    cancelled: "Cancelada",
+    canceled: "Cancelada",
     completed: "Completada",
-    pending: "Pendiente",
+    no_show: "No asistió",
   };
   return (
     <span
@@ -64,7 +67,7 @@ export function AppointmentsList({
       const d = await apiGet<Appt[]>(endpoint);
       setItems(Array.isArray(d) ? d : []);
     } catch (e) {
-      setErr((e as Error).message);
+      setErr(`No pudimos cargar tus citas. ${(e as Error).message}`);
     }
   };
 
@@ -73,8 +76,13 @@ export function AppointmentsList({
   }, [endpoint]);
 
   const setStatus = async (id: string, status: string) => {
-    await apiPatch(`${endpoint}/${id}`, { status });
-    load();
+    try {
+      setErr(null);
+      await apiPatch(`${endpoint}/${id}`, { status });
+      load();
+    } catch (e) {
+      setErr(`No pudimos actualizar la cita. ${(e as Error).message}`);
+    }
   };
 
   return (
@@ -127,7 +135,7 @@ export function AppointmentsList({
                   </span>
                   {statusPill(a.status)}
                 </div>
-                {a.status !== "confirmed" && a.status !== "cancelled" && (
+                {a.status !== "confirmed" && a.status !== "canceled" && (
                   <div className="flex gap-2">
                     <button
                       type="button"
@@ -138,7 +146,7 @@ export function AppointmentsList({
                     </button>
                     <button
                       type="button"
-                      onClick={() => setStatus(a.id, "cancelled")}
+                      onClick={() => setStatus(a.id, "canceled")}
                       className="text-xs inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-red-50 text-red-700 hover:bg-red-100"
                     >
                       <X className="h-3 w-3" /> Cancelar

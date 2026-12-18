@@ -103,10 +103,47 @@ export class AiUsageService {
         .filter(filter)
         .reduce((acc, r) => acc + Number(r.estCostUsd || 0), 0);
 
-    const total = sum(() => true);
-    const coach = sum((r) => r.kind === 'coach');
-    const generator = sum((r) => r.kind === 'generator');
-    const voice = sum((r) => r.kind === 'tts');
+    // Every logged `kind` must land in exactly one bucket, otherwise the
+    // breakdown silently under-reports the total (BUG-025). `other` is the
+    // catch-all for any kind added later, so the buckets partition every row
+    // and always sum to the true total even before this map is updated —
+    // which is why the total below is derived from them rather than computed
+    // separately over all rows.
+    const bucketed = new Set<string>();
+    const sumKinds = (kinds: string[]) => {
+      kinds.forEach((k) => bucketed.add(k));
+      return sum((r) => kinds.includes(r.kind));
+    };
+    const coach = sumKinds(['coach', 'coach_blocked']);
+    const generator = sumKinds(['generator', 'generator_blocked']);
+    const voice = sumKinds(['tts']);
+    const studyPlan = sumKinds(['study_plan']);
+    const nudge = sumKinds(['nudge']);
+    const practice = sumKinds(['practice', 'practice_review']);
+    const other = sum((r) => !bucketed.has(r.kind));
+
+    const round = (n: number) => Math.round(n * 100) / 100;
+    // USD amounts here are typically fractions of a dollar; rounding them to
+    // cents made the breakdown look like it didn't reconcile with the total.
+    // Keep 4 decimals for USD, and derive the total from the buckets so the
+    // two always agree exactly (BUG-025).
+    const usd = (n: number) => Math.round(n * 10000) / 10000;
+    const breakdownUsd = {
+      coach: usd(coach),
+      generator: usd(generator),
+      voice: usd(voice),
+      studyPlan: usd(studyPlan),
+      nudge: usd(nudge),
+      practice: usd(practice),
+      other: usd(other),
+    };
+    // The sum of the displayed buckets is the ONE source every other figure is
+    // derived from — USD, MXN and the projection alike. Deriving MXN from the
+    // raw total instead would leave the converted figure a sub-cent off the
+    // USD it is supposed to convert, which defeats the point of this fix.
+    const spentUsd = usd(
+      Object.values(breakdownUsd).reduce((a, b) => a + b, 0),
+    );
 
     // Linear projection: spend so far / days elapsed * days in month.
     const dayOfMonth = now.getDate();
@@ -115,9 +152,10 @@ export class AiUsageService {
       now.getMonth() + 1,
       0,
     ).getDate();
-    const projectedUsd = dayOfMonth > 0 ? (total / dayOfMonth) * daysInMonth : total;
+    const projectedUsd = usd(
+      dayOfMonth > 0 ? (spentUsd / dayOfMonth) * daysInMonth : spentUsd,
+    );
 
-    const round = (n: number) => Math.round(n * 100) / 100;
     return {
       monthLabel: monthStart.toLocaleDateString('es-MX', {
         month: 'long',
@@ -125,15 +163,11 @@ export class AiUsageService {
       }),
       usdToMxn,
       actions: rows.length,
-      spentUsd: round(total),
-      spentMxn: round(total * usdToMxn),
-      projectedUsd: round(projectedUsd),
+      spentUsd,
+      spentMxn: round(spentUsd * usdToMxn),
+      projectedUsd,
       projectedMxn: round(projectedUsd * usdToMxn),
-      breakdownUsd: {
-        coach: round(coach),
-        generator: round(generator),
-        voice: round(voice),
-      },
+      breakdownUsd,
     };
   }
 

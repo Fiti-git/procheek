@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Delete,
+  ForbiddenException,
   Get,
   NotFoundException,
   Param,
@@ -23,7 +24,10 @@ import { Roles } from '../../common/roles.decorator';
 import { RolesGuard } from '../../common/roles.guard';
 import { Role } from '../../common/roles';
 import { Course } from './course.entity';
+import { CourseModule as CourseModuleEntity } from './course-module.entity';
+import { ModuleBlock } from './module-block.entity';
 import { Enrollment } from '../enrollments/enrollment.entity';
+import { ModuleCompletion } from '../enrollments/module-completion.entity';
 import { CertificatesService } from '../certificates/certificates.service';
 import { getQuizForCode, toPublicQuiz, GENERIC_QUIZ } from './quiz-bank';
 
@@ -33,14 +37,90 @@ export class CoursesController {
     private readonly svc: CoursesService,
     @InjectRepository(Course) private readonly courses: Repository<Course>,
     @InjectRepository(Enrollment) private readonly enrollments: Repository<Enrollment>,
+    @InjectRepository(CourseModuleEntity)
+    private readonly courseModules: Repository<CourseModuleEntity>,
+    @InjectRepository(ModuleBlock)
+    private readonly moduleBlocks: Repository<ModuleBlock>,
+    @InjectRepository(ModuleCompletion)
+    private readonly moduleCompletions: Repository<ModuleCompletion>,
     private readonly certificates: CertificatesService,
   ) {}
 
-  // Public: fixed 10-question quiz for a course. `correctIndex` is stripped.
+  /**
+   * BUG-042: the final exam must not be reachable by URL before the course
+   * content is done. The exam is the LAST module by position; every module
+   * before it has to be completed for this enrollment. Hiding the button in
+   * the UI is not enough — POST /courses/:id/quiz/submit issues a real DC-3,
+   * so the rule is enforced here, server-side.
+   *
+   * Returns the enrollment once the learner is allowed to sit the exam.
+   */
+  private async assertExamUnlocked(courseId: string, userId: string) {
+    const enr = await this.enrollments.findOne({
+      where: { userId, courseId },
+      order: { enrolledAt: 'DESC' },
+    });
+    if (!enr) {
+      throw new ForbiddenException('No estás inscrito en este curso.');
+    }
+
+    const modules = await this.courseModules.find({
+      where: { courseId },
+      order: { position: 'ASC' },
+    });
+    // No modules authored yet: nothing to gate on, keep the old behaviour.
+    if (modules.length === 0) return enr;
+
+    const examPosition = modules[modules.length - 1].position;
+    const candidates = modules.filter((m) => m.position < examPosition);
+    if (candidates.length === 0) return enr;
+
+    // A module with no authored blocks can never produce a ModuleCompletion
+    // row (markComplete only writes one once every block is done), so it must
+    // not gate the exam — otherwise the course is permanently unfinishable.
+    // This is live reality, not a hypothetical: on production every one of the
+    // 7 courses has an empty "Módulo 3 — Contenido técnico", and FREE-8854 has
+    // no blocks at all. Requiring those would lock every learner out.
+    const blockCounts = await this.moduleBlocks
+      .createQueryBuilder('b')
+      .select('b.module_id', 'moduleId')
+      .addSelect('COUNT(*)', 'count')
+      .where('b.module_id IN (:...ids)', { ids: candidates.map((m) => m.id) })
+      .groupBy('b.module_id')
+      .getRawMany<{ moduleId: string; count: string }>();
+    const withBlocks = new Set(
+      blockCounts.filter((r) => Number(r.count) > 0).map((r) => r.moduleId),
+    );
+    const required = candidates.filter((m) => withBlocks.has(m.id));
+    if (required.length === 0) return enr;
+
+    const completions = await this.moduleCompletions.find({
+      where: { enrollmentId: enr.id },
+    });
+    const doneIds = new Set(completions.map((c) => c.moduleId));
+    const missing = required.filter((m) => !doneIds.has(m.id));
+    if (missing.length > 0) {
+      throw new ForbiddenException(
+        `Debes completar los ${required.length} módulos del curso antes de presentar el examen final. Te faltan ${missing.length}.`,
+      );
+    }
+    return enr;
+  }
+
+  // Authenticated: fixed 10-question quiz for a course. `correctIndex` is
+  // stripped. BUG-042: this used to be public, so the exam could be fetched
+  // and sat by URL without finishing the course. It now requires a login and
+  // a fully completed enrollment.
+  @UseGuards(AuthGuard('jwt'))
   @Get(':id/quiz')
-  async getQuiz(@Param('id', new ParseUUIDPipe()) id: string) {
+  async getQuiz(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Req() req: any,
+  ) {
     const course = await this.courses.findOne({ where: { id } });
     if (!course) throw new NotFoundException('Course not found');
+    const actor = req.user as { userId: string };
+    await this.assertExamUnlocked(id, actor.userId);
     return toPublicQuiz(getQuizForCode(course.code));
   }
 
@@ -55,6 +135,10 @@ export class CoursesController {
   ) {
     const course = await this.courses.findOne({ where: { id } });
     if (!course) throw new NotFoundException('Course not found');
+    const actor = req.user as { userId: string };
+    // BUG-042: refuse to score (and therefore to issue a DC-3) unless the
+    // learner actually completed the course modules.
+    const enrollment = await this.assertExamUnlocked(id, actor.userId);
     const bank = getQuizForCode(course.code);
     const answers = body?.answers ?? {};
 
@@ -73,12 +157,8 @@ export class CoursesController {
     const passed = score >= 90;
 
     if (passed) {
-      const actor = req.user as { userId: string };
-      // Find the learner's active (or most recent) enrollment for this course.
-      const enr = await this.enrollments.findOne({
-        where: { userId: actor.userId, courseId: id },
-        order: { enrolledAt: 'DESC' },
-      });
+      // assertExamUnlocked() already resolved (and authorised) the enrollment.
+      const enr = enrollment;
       if (enr) {
         enr.progressPct = 100;
         enr.status = 'completed';
@@ -147,10 +227,25 @@ export class CoursesController {
     return this.svc.findOne(id);
   }
 
-  // Public — modules of a course.
+  // Public — modules of a course, each with how many interactive blocks it
+  // has. `blockCount` lets the player apply the SAME sequential-unlock rule as
+  // the server (a module with no blocks can never be completed, so it never
+  // gates), instead of guessing and showing a module the API will 403.
   @Get(':id/modules')
-  listModules(@Param('id', new ParseUUIDPipe()) id: string) {
-    return this.svc.listModules(id);
+  async listModules(@Param('id', new ParseUUIDPipe()) id: string) {
+    const modules = await this.svc.listModules(id);
+    if (!Array.isArray(modules) || modules.length === 0) return modules;
+
+    const counts = await this.moduleBlocks
+      .createQueryBuilder('b')
+      .select('b.module_id', 'moduleId')
+      .addSelect('COUNT(*)', 'count')
+      .where('b.module_id IN (:...ids)', { ids: modules.map((m) => m.id) })
+      .groupBy('b.module_id')
+      .getRawMany<{ moduleId: string; count: string }>();
+    const byId = new Map(counts.map((r) => [r.moduleId, Number(r.count) || 0]));
+
+    return modules.map((m) => ({ ...m, blockCount: byId.get(m.id) ?? 0 }));
   }
 
   @UseGuards(AuthGuard('jwt'), RolesGuard)

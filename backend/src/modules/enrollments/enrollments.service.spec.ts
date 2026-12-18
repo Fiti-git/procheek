@@ -13,6 +13,32 @@ function repo() {
   } as any;
 }
 
+/**
+ * Repo mock for module_blocks. `setBlockCounts` controls which modules look
+ * like they have authored blocks, which is what decides whether a module can
+ * gate sequential access.
+ */
+function blocksRepo() {
+  const raw: { moduleId: string; count: string }[] = [];
+  const qb: any = {
+    select: jest.fn().mockReturnThis(),
+    addSelect: jest.fn().mockReturnThis(),
+    where: jest.fn().mockReturnThis(),
+    groupBy: jest.fn().mockReturnThis(),
+    getRawMany: jest.fn().mockImplementation(() => Promise.resolve(raw)),
+  };
+  return {
+    ...repo(),
+    createQueryBuilder: jest.fn().mockReturnValue(qb),
+    setBlockCounts(counts: Record<string, number>) {
+      raw.length = 0;
+      for (const [moduleId, n] of Object.entries(counts)) {
+        raw.push({ moduleId, count: String(n) });
+      }
+    },
+  } as any;
+}
+
 function make() {
   const repos = {
     enroll: repo(),
@@ -21,11 +47,21 @@ function make() {
     modules: repo(),
     completions: repo(),
     watches: repo(),
+    blocks: blocksRepo(),
+    blockCompletions: {
+      ...repo(),
+      createQueryBuilder: jest.fn().mockReturnValue({
+        select: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        getRawOne: jest.fn().mockResolvedValue({ max: null }),
+      }),
+    } as any,
   };
   const certificates = { issueForEnrollment: jest.fn().mockResolvedValue({}) } as any;
   const svc = new EnrollmentsService(
     repos.enroll, repos.users, repos.courses, repos.modules,
-    repos.completions, repos.watches, certificates,
+    repos.completions, repos.watches, repos.blocks, repos.blockCompletions,
+    certificates,
   );
   return { svc, ...repos, certificates };
 }
@@ -175,6 +211,126 @@ describe('EnrollmentsService', () => {
     expect(res.modulesCompleted).toBe(1);
     expect(res.totalModules).toBe(2);
     expect(res.progressPct).toBe(50);
+  });
+
+  it('completeModule blocks a later module while an earlier one with blocks is pending', async () => {
+    const { svc, enroll, modules, completions, blocks } = make();
+    enroll.findOne.mockResolvedValue({ id: 'e-1', userId: 'u-1', courseId: 'c-1', progressPct: 0 });
+    modules.findOne.mockResolvedValue({ id: 'm-2', courseId: 'c-1', position: 2 });
+    modules.find.mockResolvedValue([
+      { id: 'm-1', position: 1, titleEs: 'Intro' },
+      { id: 'm-2', position: 2, titleEs: 'Siguiente' },
+    ]);
+    completions.find.mockResolvedValue([]); // nothing done yet
+    blocks.setBlockCounts({ 'm-1': 3 }); // module 1 has real content
+    await expect(svc.completeModule('e-1', 'm-2', actor)).rejects.toThrow(ForbiddenException);
+  });
+
+  // The regression that matters: on production every real course ships an
+  // empty "Módulo 3". An empty module can never earn a ModuleCompletion row,
+  // so gating on it would lock the rest of the course forever.
+  it('completeModule ignores an EMPTY earlier module when gating', async () => {
+    const { svc, enroll, modules, completions, blocks } = make();
+    enroll.findOne.mockResolvedValue({ id: 'e-1', userId: 'u-1', courseId: 'c-1', progressPct: 40 });
+    modules.findOne.mockResolvedValue({ id: 'm-4', courseId: 'c-1', position: 4 });
+    modules.find.mockResolvedValue([
+      { id: 'm-1', position: 1, titleEs: 'Intro' },
+      { id: 'm-2', position: 2, titleEs: 'Dos' },
+      { id: 'm-3', position: 3, titleEs: 'Contenido técnico y procedimientos' },
+      { id: 'm-4', position: 4, titleEs: 'Cuatro' },
+    ]);
+    // Learner finished the two modules that have content; m-3 is empty.
+    completions.find.mockResolvedValue([{ moduleId: 'm-1' }, { moduleId: 'm-2' }]);
+    completions.findOne.mockResolvedValue(null);
+    completions.count.mockResolvedValue(3);
+    blocks.setBlockCounts({ 'm-1': 2, 'm-2': 5 }); // m-3 absent => no blocks
+    const res = await svc.completeModule('e-1', 'm-4', actor);
+    expect(res.moduleId).toBe('m-4');
+  });
+
+  it('completeModule allows a course whose modules are ALL empty (FREE-8854)', async () => {
+    const { svc, enroll, modules, completions, blocks } = make();
+    enroll.findOne.mockResolvedValue({ id: 'e-1', userId: 'u-1', courseId: 'c-1', progressPct: 0 });
+    modules.findOne.mockResolvedValue({ id: 'm-5', courseId: 'c-1', position: 5 });
+    modules.find.mockResolvedValue([
+      { id: 'm-1', position: 1, titleEs: 'Uno' },
+      { id: 'm-5', position: 5, titleEs: 'Cinco' },
+    ]);
+    completions.find.mockResolvedValue([]);
+    completions.findOne.mockResolvedValue(null);
+    completions.count.mockResolvedValue(1);
+    blocks.setBlockCounts({}); // no module has any blocks
+    const res = await svc.completeModule('e-1', 'm-5', actor);
+    expect(res.moduleId).toBe('m-5');
+  });
+
+  it('completeModule lets an already-completed module be re-completed', async () => {
+    const { svc, enroll, modules, completions, blocks } = make();
+    enroll.findOne.mockResolvedValue({ id: 'e-1', userId: 'u-1', courseId: 'c-1', progressPct: 50 });
+    modules.findOne.mockResolvedValue({ id: 'm-3', courseId: 'c-1', position: 3 });
+    completions.find.mockResolvedValue([{ moduleId: 'm-3' }]);
+    completions.findOne.mockResolvedValue({ id: 'mc-1' });
+    modules.find.mockResolvedValue([{ id: 'm-1', position: 1 }, { id: 'm-3', position: 3 }]);
+    completions.count.mockResolvedValue(1);
+    blocks.setBlockCounts({ 'm-1': 4 }); // m-1 pending, but m-3 is already done
+    const res = await svc.completeModule('e-1', 'm-3', actor);
+    expect(res.moduleId).toBe('m-3');
+  });
+
+  // BUG-018: the card and "Camino a tu certificado" must share a denominator.
+  // The final exam (last module) is excluded from course-content progress, so
+  // a 5-module course counts 4 content modules: 4 done => 100%, not 80%.
+  it('listMine excludes the final exam from the progress denominator', async () => {
+    const { svc, enroll, modules, completions } = make();
+    enroll.find.mockResolvedValue([
+      { id: 'e-1', userId: 'u-1', courseId: 'c-1', status: 'active', progressPct: 80, enrolledAt: new Date('2026-01-01') },
+    ]);
+    modules.find.mockResolvedValue([
+      { id: 'm-1', position: 1 }, { id: 'm-2', position: 2 },
+      { id: 'm-3', position: 3 }, { id: 'm-4', position: 4 },
+      { id: 'm-5', position: 5 }, // exam
+    ]);
+    completions.find.mockResolvedValue([
+      { moduleId: 'm-1', completedAt: new Date('2026-02-01') },
+      { moduleId: 'm-2', completedAt: new Date('2026-02-02') },
+      { moduleId: 'm-3', completedAt: new Date('2026-02-03') },
+      { moduleId: 'm-4', completedAt: new Date('2026-02-04') },
+    ]);
+    const [row] = await svc.listMine(actor);
+    expect(row.totalModules).toBe(4);
+    expect(row.modulesCompleted).toBe(4);
+    expect(row.progressPct).toBe(99); // capped: the exam still has to be passed
+    expect(row.lastActivityAt).toBe(new Date('2026-02-04').toISOString());
+  });
+
+  it('listMine reports a passed course as 100% with all content done', async () => {
+    const { svc, enroll, modules, completions } = make();
+    enroll.find.mockResolvedValue([
+      { id: 'e-1', userId: 'u-1', courseId: 'c-1', status: 'completed', progressPct: 100, enrolledAt: new Date('2026-01-01') },
+    ]);
+    modules.find.mockResolvedValue([
+      { id: 'm-1', position: 1 }, { id: 'm-2', position: 2 }, { id: 'm-3', position: 3 },
+    ]);
+    completions.find.mockResolvedValue([]); // no per-module rows (bulk import)
+    const [row] = await svc.listMine(actor);
+    expect(row.isCompleted).toBe(true);
+    expect(row.progressPct).toBe(100);
+    expect(row.modulesCompleted).toBe(2);
+    expect(row.totalModules).toBe(2);
+  });
+
+  it('listMine returns one row per course and exposes the progress alias', async () => {
+    const { svc, enroll, modules, completions } = make();
+    enroll.find.mockResolvedValue([
+      { id: 'e-old', userId: 'u-1', courseId: 'c-1', status: 'completed', progressPct: 100, enrolledAt: new Date('2026-01-01') },
+      { id: 'e-new', userId: 'u-1', courseId: 'c-1', status: 'active', progressPct: 0, enrolledAt: new Date('2026-06-01') },
+    ]);
+    modules.find.mockResolvedValue([{ id: 'm-1', position: 1 }, { id: 'm-2', position: 2 }]);
+    completions.find.mockResolvedValue([]);
+    const rows = await svc.listMine(actor);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].id).toBe('e-new'); // the active recertification
+    expect(rows[0].progress).toBe(rows[0].progressPct);
   });
 
   it('completeModule NotFound module not in course', async () => {

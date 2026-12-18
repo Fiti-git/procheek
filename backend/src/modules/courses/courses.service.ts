@@ -92,7 +92,7 @@ export class CoursesService {
 
   async replaceModules(courseId: string, dto: UpsertModulesDto) {
     const course = await this.repo.findOne({ where: { id: courseId } });
-    if (!course) throw new NotFoundException('Course not found');
+    if (!course) throw new NotFoundException('No encontramos este curso.');
     await this.modules.delete({ courseId });
     if (dto.modules.length === 0) return [];
     const entities = dto.modules.map((m, i) => this.modules.create({
@@ -117,7 +117,7 @@ export class CoursesService {
       const existing = await this.repo.findOne({ where: { code }, withDeleted: true });
       if (existing) {
         if (!existing.deletedAt) {
-          throw new ConflictException('Course code already in use');
+          throw new ConflictException('Ya existe un curso con esa clave. Usa una distinta.');
         }
         // Restore soft-deleted row and overwrite it with the new payload
         existing.deletedAt = null as any;
@@ -134,7 +134,7 @@ export class CoursesService {
       const slugExisting = await this.repo.findOne({ where: { slug }, withDeleted: true });
       if (slugExisting) {
         if (!slugExisting.deletedAt) {
-          throw new ConflictException('Slug already in use');
+          throw new ConflictException('Ya existe un curso con esa dirección web. Usa una distinta.');
         }
         slugExisting.deletedAt = null as any;
         slugExisting.isPublished = dto.isPublished ?? false;
@@ -176,19 +176,19 @@ export class CoursesService {
 
   async findOne(id: string): Promise<Course> {
     const c = await this.repo.findOne({ where: { id } });
-    if (!c) throw new NotFoundException('Course not found');
+    if (!c) throw new NotFoundException('No encontramos este curso.');
     return c;
   }
 
   async findBySlug(slug: string): Promise<Course> {
     const c = await this.repo.findOne({ where: { slug } });
-    if (!c) throw new NotFoundException('Course not found');
+    if (!c) throw new NotFoundException('No encontramos este curso.');
     return c;
   }
 
   async findByCode(code: string): Promise<Course> {
     const c = await this.repo.findOne({ where: { code } });
-    if (!c) throw new NotFoundException('Course not found');
+    if (!c) throw new NotFoundException('No encontramos este curso.');
     return c;
   }
 
@@ -196,7 +196,7 @@ export class CoursesService {
     const c = await this.findOne(id);
     if (dto.code && dto.code !== c.code) {
       const clash = await this.repo.findOne({ where: { code: dto.code } });
-      if (clash && clash.id !== id) throw new ConflictException('Course code already in use');
+      if (clash && clash.id !== id) throw new ConflictException('Ya existe un curso con esa clave. Usa una distinta.');
     }
     const wasPublished = c.isPublished;
     const wasActive = c.isActive;

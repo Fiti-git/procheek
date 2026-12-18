@@ -14,11 +14,22 @@ type TrainerProfile = {
   specialties: string[];
 };
 
+// RFC (Registro Federal de Contribuyentes): 4 letters + YYMMDD + 3-char
+// homoclave for a persona física (13), 3 letters for a persona moral (12).
+// Mirrors the backend rule in update-trainer-profile.dto.ts.
+const RFC_REGEX =
+  /^([A-ZÑ&]{3,4})\d{2}(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])[A-Z\d]{2}[A-Z\d]$/;
+// The STPS registration is intentionally NOT format-checked: we don't have the
+// authoritative Agente Capacitador Externo format, so guessing a shape would
+// reject valid values. Only its length is bounded (see the backend DTO).
+const STPS_MAX_LEN = 64;
+
 function TrainerProfilePageInner() {
   const [profile, setProfile] = useState<TrainerProfile | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [fieldErrs, setFieldErrs] = useState<Record<string, string>>({});
   const [specialtyInput, setSpecialtyInput] = useState("");
   const user = typeof window !== "undefined" ? getCurrentUser() : null;
 
@@ -45,14 +56,42 @@ function TrainerProfilePageInner() {
     setProfile({ ...profile, [k]: v });
   };
 
+  // RFC and STPS registration end up printed on the DC-3 constancia, so the
+  // format is validated before saving instead of being accepted as free text.
+  const validate = (p: TrainerProfile) => {
+    const errs: Record<string, string> = {};
+    // Only validated when non-empty: a trainer with a blank (or legacy
+    // malformed) RFC must still be able to edit the other fields on this form.
+    const rfc = (p.rfc || "").trim().toUpperCase();
+    if (rfc && !RFC_REGEX.test(rfc)) {
+      // A profile saved before this validation existed can hold a malformed
+      // RFC. The form resends every field, so that stored value would block
+      // unrelated edits — say so, and point at the way out (correct it, or
+      // clear the field to save the rest).
+      errs.rfc =
+        "RFC inválido. Debe tener 12 caracteres (persona moral) o 13 (persona física), p. ej. XAXX010101000. Corrígelo o deja el campo vacío para guardar los demás cambios.";
+    }
+    const stps = (p.stpsRegistration || "").trim();
+    if (stps.length > STPS_MAX_LEN) {
+      errs.stpsRegistration = "El registro STPS es demasiado largo.";
+    }
+    setFieldErrs(errs);
+    return Object.keys(errs).length === 0;
+  };
+
   const save = async () => {
     if (!profile) return;
+    if (!validate(profile)) {
+      setToast("Revisa los campos marcados.");
+      setTimeout(() => setToast(null), 3500);
+      return;
+    }
     setSaving(true);
     setToast(null);
     try {
       await apiPatch(`/training/trainer-profile/${profile.userId}`, {
-        stpsRegistration: profile.stpsRegistration,
-        rfc: profile.rfc,
+        stpsRegistration: (profile.stpsRegistration || "").trim(),
+        rfc: (profile.rfc || "").trim().toUpperCase(),
         hourlyRate: profile.hourlyRate,
         bio: profile.bio,
         specialties: profile.specialties,
@@ -107,8 +146,19 @@ function TrainerProfilePageInner() {
                 value={profile.stpsRegistration || ""}
                 onChange={(e) => set("stpsRegistration", e.target.value)}
                 placeholder="STPS-XXXX-XXXXXX"
+                maxLength={STPS_MAX_LEN}
+                aria-invalid={!!fieldErrs.stpsRegistration}
+                className={fieldErrs.stpsRegistration ? "border-red-400" : ""}
               />
-              <HelperText>Constancia como Agente Capacitador Externo.</HelperText>
+              {fieldErrs.stpsRegistration ? (
+                <HelperText className="text-red-600">
+                  {fieldErrs.stpsRegistration}
+                </HelperText>
+              ) : (
+                <HelperText>
+                  Constancia como Agente Capacitador Externo.
+                </HelperText>
+              )}
             </div>
             <div>
               <Label>RFC</Label>
@@ -116,8 +166,20 @@ function TrainerProfilePageInner() {
                 value={profile.rfc || ""}
                 onChange={(e) => set("rfc", e.target.value.toUpperCase())}
                 placeholder="XAXX010101000"
-                className="field-mono"
+                maxLength={13}
+                aria-invalid={!!fieldErrs.rfc}
+                className={`field-mono ${
+                  fieldErrs.rfc ? "border-red-400" : ""
+                }`}
               />
+              {fieldErrs.rfc ? (
+                <HelperText className="text-red-600">{fieldErrs.rfc}</HelperText>
+              ) : (
+                <HelperText>
+                  12 caracteres (persona moral) o 13 (persona física). Se imprime
+                  en la constancia DC-3.
+                </HelperText>
+              )}
             </div>
             <div>
               <Label>Tarifa por hora (MXN)</Label>

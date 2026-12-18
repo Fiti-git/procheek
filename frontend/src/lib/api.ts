@@ -54,8 +54,14 @@ async function handle(res: Response) {
     let msg = `${res.status} ${res.statusText}`;
     try {
       const body = await res.json();
-      if (body && (body.error || body.message)) {
-        msg = body.error || body.message;
+      // NestJS returns { statusCode, message, error } where `error` is only the
+      // generic HTTP reason phrase ("Bad Request"). Always prefer `message`,
+      // which carries the real, user-facing Spanish text. Validation pipes send
+      // `message` as an array of strings — join those.
+      const raw = body?.message ?? body?.error;
+      const text = Array.isArray(raw) ? raw.filter(Boolean).join(". ") : raw;
+      if (typeof text === "string" && text.trim()) {
+        msg = text.trim();
       }
     } catch {
       // ignore parse errors
@@ -144,6 +150,9 @@ export async function login(
       raw.user.email,
   };
   if (typeof window !== "undefined") {
+    // Clear any progress cached by a previous user of this browser before the
+    // new session starts (BUG-031).
+    purgeLegacyProgressKeys();
     window.localStorage.setItem("procheck_token", token);
     window.localStorage.setItem("procheck_user", JSON.stringify(user));
   }
@@ -176,16 +185,42 @@ export async function registerPublic(input: {
       raw.user.email,
   };
   if (typeof window !== "undefined") {
+    purgeLegacyProgressKeys();
     window.localStorage.setItem("procheck_token", token);
     window.localStorage.setItem("procheck_user", JSON.stringify(user));
   }
   return { token, user };
 }
 
+/**
+ * Removes every `procheck_progress_*` key.
+ *
+ * Those keys were scoped to the COURSE, not to the signed-in user, so on a
+ * shared browser one learner's completed-module list was rendered as the next
+ * learner's progress — showing "Completado 100%" and a certificate link to
+ * someone who had studied nothing (BUG-031). Progress now comes from the
+ * server only, but browsers that used the old build still hold these keys,
+ * so both sides of a session change sweep them away.
+ */
+export function purgeLegacyProgressKeys() {
+  if (typeof window === "undefined") return;
+  try {
+    const stale: string[] = [];
+    for (let i = 0; i < window.localStorage.length; i++) {
+      const key = window.localStorage.key(i);
+      if (key && key.startsWith("procheck_progress_")) stale.push(key);
+    }
+    stale.forEach((key) => window.localStorage.removeItem(key));
+  } catch {
+    /* storage unavailable — nothing to clear */
+  }
+}
+
 export function logout() {
   if (typeof window === "undefined") return;
   window.localStorage.removeItem("procheck_token");
   window.localStorage.removeItem("procheck_user");
+  purgeLegacyProgressKeys();
 }
 
 /**

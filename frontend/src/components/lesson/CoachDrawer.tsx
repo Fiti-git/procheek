@@ -22,13 +22,41 @@ const QUICK_ACTIONS = [
   "¿Por qué es importante?",
 ];
 
+// Mirrors GET /ai-coach/availability. The admin can turn the Coach off and
+// set a daily message quota; both must be reflected in the UI instead of
+// letting the student hit an error on send (BUG-008 / BUG-009).
+type Availability = {
+  available: boolean;
+  reason: "disabled" | "daily_limit" | null;
+  message: string | null;
+};
+
 export function CoachDrawer({ moduleId }: { moduleId: string }) {
   const [open, setOpen] = useState(false);
   const [messages, setMessages] = useState<CoachMessage[]>([]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  const [availability, setAvailability] = useState<Availability | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+
+  // Checked on mount so the launcher is hidden when the admin has disabled
+  // the Coach, rather than appearing and then failing.
+  useEffect(() => {
+    let active = true;
+    apiGet<Availability>("/ai-coach/availability")
+      .then((a) => {
+        if (active && a && typeof a.available === "boolean") setAvailability(a);
+      })
+      .catch(() => {
+        // Availability is a hint only; the server still enforces the policy.
+        if (active)
+          setAvailability({ available: true, reason: null, message: null });
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (open && !loaded) {
@@ -43,9 +71,11 @@ export function CoachDrawer({ moduleId }: { moduleId: string }) {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight });
   }, [messages, loading]);
 
+  const blocked = availability !== null && !availability.available;
+
   const send = async (preset?: string) => {
     const text = (preset ?? input).trim();
-    if (!text || loading) return;
+    if (!text || loading || blocked) return;
     setInput("");
     setMessages((m) => [
       ...m,
@@ -62,6 +92,8 @@ export function CoachDrawer({ moduleId }: { moduleId: string }) {
         { id: `a-${Date.now()}`, role: "assistant", content: res.reply },
       ]);
     } catch (e) {
+      // The backend sends a clear Spanish reason (Coach disabled, daily limit
+      // reached, service unavailable) — show it verbatim.
       setMessages((m) => [
         ...m,
         {
@@ -72,10 +104,21 @@ export function CoachDrawer({ moduleId }: { moduleId: string }) {
             "No pude responder ahora. Intenta de nuevo.",
         },
       ]);
+      // The policy may have changed since mount (or this message hit the daily
+      // quota): re-check so the composer locks instead of failing again.
+      apiGet<Availability>("/ai-coach/availability")
+        .then((a) => {
+          if (a && typeof a.available === "boolean") setAvailability(a);
+        })
+        .catch(() => {});
     } finally {
       setLoading(false);
     }
   };
+
+  // Admin turned the Coach off: don't render it at all. (The server blocks it
+  // too — this just avoids offering a feature that cannot work.)
+  if (availability?.reason === "disabled") return null;
 
   return (
     <>
@@ -123,7 +166,7 @@ export function CoachDrawer({ moduleId }: { moduleId: string }) {
         </div>
 
         <div ref={scrollRef} className="flex-1 overflow-y-auto p-4 space-y-3">
-          {messages.length === 0 && !loading && (
+          {messages.length === 0 && !loading && !blocked && (
             <div className="mt-6 text-center">
               <Bot className="mx-auto mb-2 h-10 w-10 text-ink-200" />
               <p className="mb-4 text-sm text-ink-400">
@@ -166,8 +209,16 @@ export function CoachDrawer({ moduleId }: { moduleId: string }) {
         </div>
 
         <div className="border-t border-ink-100 p-3">
+          {/* Daily quota reached: explain it instead of letting the student
+              send a message that the server will reject. */}
+          {blocked && (
+            <div className="mb-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+              {availability?.message ??
+                "El Coach IA no está disponible en este momento."}
+            </div>
+          )}
           {/* Quick-action chips — only once a conversation has started. */}
-          {messages.length > 0 && (
+          {!blocked && messages.length > 0 && (
             <div className="mb-2 flex flex-wrap gap-2">
               {QUICK_ACTIONS.map((a) => (
                 <button
@@ -187,13 +238,18 @@ export function CoachDrawer({ moduleId }: { moduleId: string }) {
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && send()}
-              placeholder="Escribe tu pregunta…"
-              className="flex-1 rounded-lg border border-ink-200 px-3 py-2 text-sm focus:border-brand-400 focus:outline-none"
+              disabled={blocked}
+              placeholder={
+                blocked
+                  ? "No disponible por ahora"
+                  : "Escribe tu pregunta…"
+              }
+              className="flex-1 rounded-lg border border-ink-200 px-3 py-2 text-sm focus:border-brand-400 focus:outline-none disabled:bg-ink-50 disabled:text-ink-400"
             />
             <button
               type="button"
               onClick={() => send()}
-              disabled={loading || !input.trim()}
+              disabled={loading || blocked || !input.trim()}
               className="rounded-lg bg-brand-600 px-3 text-white disabled:opacity-40 hover:bg-brand-700"
             >
               <Send className="h-4 w-4" />

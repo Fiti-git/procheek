@@ -34,7 +34,7 @@ const flow = {
       title: 'Resultado vigente',
       descEs: 'Si el certificado es válido, PROCHECK muestra los datos del titular, curso, folio y vigencia.',
       setup: async (page) => {
-        await page.fill('input[type="text"], input[placeholder*="Folio" i]', 'PC-F627-FB66-6258').catch(() => {});
+        await page.fill('input[type="text"], input[placeholder*="Folio" i]', 'PCH-2026-000001').catch(() => {});
         const btn = page.locator('button[type="submit"], button:has-text("Buscar")').first();
         if (await btn.count()) await btn.click().catch(() => {});
         await page.waitForTimeout(2000);

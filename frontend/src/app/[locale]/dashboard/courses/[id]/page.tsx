@@ -11,10 +11,12 @@ import {
   Award,
   Download,
   Brain,
+  Loader2,
+  RefreshCw,
 } from "lucide-react";
 import { imageForCourse } from "@/lib/images";
 import { CourseImage } from "@/components/CourseImage";
-import { apiGet, apiPatch } from "@/lib/api";
+import { apiGet, apiPatch, apiPost } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { useToast } from "@/components/ui/Toast";
 
@@ -28,6 +30,13 @@ type ApiModule = {
   contentUrl: string | null;
   contentBody: string | null;
   durationMin: number | null;
+  /**
+   * How many interactive blocks the module has, from GET /courses/:id/modules.
+   * A module with 0 blocks can never be completed (a completion row is only
+   * written once every block is done), so it must never gate the modules after
+   * it — see isPositionLocked.
+   */
+  blockCount?: number;
 };
 
 type ApiCourse = {
@@ -57,26 +66,24 @@ type ApiCertificate = {
   expiresAt: string | null;
 };
 
-function readProgress(courseId: string): Set<number> {
-  if (typeof window === "undefined") return new Set();
-  try {
-    const raw = window.localStorage.getItem(
-      `procheck_progress_${courseId}`,
-    );
-    if (!raw) return new Set();
-    const arr = JSON.parse(raw) as number[];
-    return new Set(arr);
-  } catch {
-    return new Set();
-  }
-}
-
-function writeProgress(courseId: string, done: Set<number>) {
+/**
+ * Clears the obsolete per-course progress cache.
+ *
+ * Completion used to be mirrored into `procheck_progress_${courseId}`, a key
+ * scoped to the COURSE and not to the signed-in user. On a shared browser
+ * that handed one user's completed-module list to the next user, who then
+ * saw progress (and a certificate link) they had never earned — BUG-031.
+ * Progress now comes only from `/enrollments/:id/completions`, which is keyed
+ * by enrollment and therefore per user. This sweeps up stale keys so a
+ * returning browser stops reporting phantom progress.
+ */
+function purgeLegacyProgressCache(courseId: string) {
   if (typeof window === "undefined") return;
-  window.localStorage.setItem(
-    `procheck_progress_${courseId}`,
-    JSON.stringify(Array.from(done)),
-  );
+  try {
+    window.localStorage.removeItem(`procheck_progress_${courseId}`);
+  } catch {
+    /* storage disabled — nothing to purge */
+  }
 }
 
 function certPdfUrl(folio: string): string {
@@ -111,6 +118,21 @@ export default function CoursePlayerPage({
   const [syncing, setSyncing] = useState(false);
   const [certificate, setCertificate] = useState<ApiCertificate | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /**
+   * How the DC-3 lookup for a finished course stands.
+   *
+   * BUG-032: the finished-course panel used to assert "tu certificado DC-3 ha
+   * sido emitido" and park a disabled "Emitiendo certificado…" button whenever
+   * `certificate` was null — which is also the state when no certificate
+   * exists at all (issuance failed, or the course was marked complete by an
+   * import that never issued one). The learner was told they had a DC-3 and
+   * watched a spinner forever. The panel now reports what is actually true:
+   * `issued` (we have it), `pending` (still polling, bounded), or `missing`
+   * (polling gave up / the server has none) — never a claim we can't back.
+   */
+  const [certState, setCertState] = useState<"idle" | "pending" | "issued" | "missing">("idle");
+  /** Bumped by "Buscar mi constancia de nuevo" to restart the poll below. */
+  const [certRetry, setCertRetry] = useState(0);
 
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -157,16 +179,21 @@ export default function CoursePlayerPage({
         if (cancelled) return;
         setModules(Array.isArray(mods) ? mods : []);
 
-        // Fetch enrollments and match by courseId.
+        // Fetch enrollments and match by courseId. /enrollments/me is scoped
+        // to the signed-in user by the backend, so this is their own row.
+        let myEnrollmentId: string | null = null;
         let backendPct = 0;
+        let enrollmentCompleted = false;
         try {
           const enrollments = await apiGet<ApiEnrollment[]>(`/enrollments/me`);
           const match = Array.isArray(enrollments)
             ? enrollments.find((e) => e.courseId === course!.id)
             : null;
           if (match) {
+            myEnrollmentId = match.id;
             setEnrollmentId(match.id);
             backendPct = match.progressPct || 0;
+            enrollmentCompleted = match.status === "completed";
           }
         } catch {
           // No enrollment yet — user might be previewing. Silently ignore.
@@ -177,24 +204,53 @@ export default function CoursePlayerPage({
         try {
           const certs = await apiGet<ApiCertificate[]>(`/certificates/me`);
           const cert = Array.isArray(certs) ? certs.find((c) => c.courseId === course!.id) : null;
-          if (cert) setCertificate(cert);
+          if (cert) {
+            setCertificate(cert);
+            setCertState("issued");
+          }
         } catch {
-          // Non-fatal.
+          // Non-fatal — the poll below reports the outcome either way.
         }
+
+        // Drop any pre-fix per-course cache so it can never re-surface as
+        // another user's progress.
+        purgeLegacyProgressCache(course.id);
 
         const positions = mods.map((m) => m.position).sort((a, b) => a - b);
         const total = positions.length;
-        const local = readProgress(course.id);
 
-        // Merge backend as source of truth: derive N completed positions from pct.
-        const backendCount = total > 0 ? Math.floor((backendPct / 100) * total) : 0;
-        let merged: Set<number>;
-        if (backendCount > local.size) {
-          merged = new Set(positions.slice(0, backendCount));
-          writeProgress(course.id, merged);
-        } else {
-          merged = local;
+        // Which modules are done is read from THIS user's enrollment: the
+        // completions table is keyed by enrollment id, so there is no way for
+        // it to report someone else's work.
+        let completedPositions = new Set<number>();
+        if (myEnrollmentId) {
+          try {
+            const comps = await apiGet<Array<{ moduleId: string }>>(
+              `/enrollments/${myEnrollmentId}/completions`,
+            );
+            const doneModuleIds = new Set(
+              (Array.isArray(comps) ? comps : []).map((c) => c.moduleId),
+            );
+            completedPositions = new Set(
+              mods.filter((m) => doneModuleIds.has(m.id)).map((m) => m.position),
+            );
+          } catch {
+            // Completions unavailable — fall back to the stored percentage
+            // below rather than to anything cached in this browser.
+          }
         }
+
+        // A passed course counts as fully complete even if no per-module rows
+        // exist (older enrollments, bulk imports).
+        if (enrollmentCompleted || backendPct >= 100) {
+          completedPositions = new Set(positions);
+        } else if (completedPositions.size === 0 && backendPct > 0 && total > 0) {
+          // No per-module detail: approximate from the server's percentage.
+          const backendCount = Math.floor((backendPct / 100) * total);
+          completedPositions = new Set(positions.slice(0, backendCount));
+        }
+
+        const merged = completedPositions;
         setDone(merged);
         const nextIncomplete = positions.find((p) => !merged.has(p)) || positions[positions.length - 1] || 1;
         setCurrent(nextIncomplete);
@@ -210,6 +266,7 @@ export default function CoursePlayerPage({
   }, [id, router]);
 
   const course = apiCourse;
+  const courseId = apiCourse?.id ?? null;
   const total = modules.length;
   const progressPct = total ? Math.round((done.size / total) * 100) : 0;
   const currentModule = modules.find((m) => m.position === current) || modules[0];
@@ -218,11 +275,102 @@ export default function CoursePlayerPage({
   const videoModule = modules.find(
     (m) => m.contentType === "video" && m.contentUrl,
   );
+  /**
+   * Whether a module can hold the learner back.
+   *
+   * Only modules with authored blocks can. A completion row is written only
+   * once every block of a module is done, so a module with zero blocks can
+   * never earn one — gating on it would lock the rest of the course
+   * permanently. On production every real course ships an empty "Módulo 3 —
+   * Contenido técnico y procedimientos", and FREE-8854 has no blocks at all.
+   * This mirrors assertModuleUnlocked (blocks.service.ts) and
+   * assertExamUnlocked (courses.controller.ts), so the UI never offers a
+   * module the API will 403, nor locks one the API would allow.
+   */
+  const gatesProgression = (m: ApiModule): boolean => (m.blockCount ?? 0) > 0;
+
   const examPosition = modules.length > 0 ? modules[modules.length - 1].position : 5;
   const examDone = done.has(examPosition);
-  const preExamPositions = modules.filter((m) => m.position < examPosition).map((m) => m.position);
+  // Only content-bearing pre-exam modules gate the exam — same rule the
+  // backend's assertExamUnlocked applies.
+  const preExamPositions = modules
+    .filter((m) => m.position < examPosition && gatesProgression(m))
+    .map((m) => m.position);
   const canStartExam = preExamPositions.every((p) => done.has(p)) && !examDone;
   const isExamModule = currentModule?.position === examPosition;
+
+  /**
+   * Modules unlock in order (BUG-038): a module is open once every earlier
+   * module that HAS CONTENT is complete. Completed modules stay open for
+   * review, and the first incomplete module is always open.
+   */
+  const isPositionLocked = (position: number): boolean => {
+    if (done.has(position)) return false;
+    return modules
+      .filter((m) => m.position < position && gatesProgression(m))
+      .some((m) => !done.has(m.position));
+  };
+
+  /**
+   * Resolve the DC-3 for a finished course — with an end.
+   *
+   * Issuance happens server-side right after the exam is scored, so the
+   * certificate normally appears within a second or two. We poll for it a
+   * bounded number of times and then stop: if it still isn't there, something
+   * went wrong on the server and the learner needs to be told that in plain
+   * Spanish, not shown a spinner that never resolves (BUG-032).
+   */
+  useEffect(() => {
+    if (!examDone || !courseId) return;
+    // Already have it — nothing to poll for. Every other entry into this effect
+    // is either the first run for this course or an explicit retry, both of
+    // which should start a fresh round.
+    if (certificate) return;
+
+    let cancelled = false;
+    let attempts = 0;
+    const MAX_ATTEMPTS = 6; // ~15s total at 2.5s apart.
+    let timer: number | undefined;
+
+    const poll = async () => {
+      if (cancelled) return;
+      attempts += 1;
+      try {
+        const certs = await apiGet<ApiCertificate[]>(`/certificates/me`);
+        const cert = Array.isArray(certs)
+          ? certs.find((c) => c.courseId === courseId)
+          : null;
+        if (cancelled) return;
+        if (cert) {
+          setCertificate(cert);
+          setCertState("issued");
+          return;
+        }
+      } catch {
+        // Treat a failed lookup like "not there yet" and retry; if every
+        // attempt fails we fall through to "missing" below, which tells the
+        // learner what to do instead of pretending.
+      }
+      if (cancelled) return;
+      if (attempts >= MAX_ATTEMPTS) {
+        setCertState("missing");
+        return;
+      }
+      timer = window.setTimeout(poll, 2500);
+    };
+
+    setCertState("pending");
+    poll();
+
+    return () => {
+      cancelled = true;
+      if (timer) window.clearTimeout(timer);
+    };
+    // `certState` is intentionally omitted: the poll writes it, so depending on
+    // it would restart the loop forever. `certRetry` is what the learner bumps
+    // to ask for another round.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [examDone, courseId, certificate, certRetry]);
 
   const syncProgress = async (pct: number) => {
     if (!enrollmentId || !course) return;
@@ -234,9 +382,12 @@ export default function CoursePlayerPage({
         try {
           const certs = await apiGet<ApiCertificate[]>(`/certificates/me`);
           const cert = Array.isArray(certs) ? certs.find((c) => c.courseId === course.id) : null;
-          if (cert) setCertificate(cert);
+          if (cert) {
+            setCertificate(cert);
+            setCertState("issued");
+          }
         } catch {
-          // Non-fatal — user can also open the certificates panel.
+          // Non-fatal — the poll above reports the outcome either way.
         }
       }
     } catch (err) {
@@ -255,7 +406,16 @@ export default function CoursePlayerPage({
     const next = new Set(done);
     next.add(currentModule.position);
     setDone(next);
-    writeProgress(course.id, next);
+    // Persist to the server, scoped to this user's enrollment. Nothing is
+    // written to localStorage — see purgeLegacyProgressCache (BUG-031).
+    if (enrollmentId) {
+      void apiPost(
+        `/enrollments/${enrollmentId}/modules/${currentModule.id}/complete`,
+        {},
+      ).catch(() => {
+        /* progress sync below still records the percentage */
+      });
+    }
     const pct = total > 0 ? Math.round((next.size / total) * 100) : 0;
     // Fire-and-forget backend sync — never block UI on network.
     void syncProgress(pct);
@@ -320,13 +480,18 @@ export default function CoursePlayerPage({
           <div className="mx-auto h-14 w-14 rounded-full bg-emerald-50 border border-emerald-200 flex items-center justify-center mb-4">
             <Award className="h-7 w-7 text-emerald-600" />
           </div>
-          <p className="kicker mb-2">Certificado emitido</p>
+          <p className="kicker mb-2">
+            {certificate ? "Certificado emitido" : "Curso completado"}
+          </p>
           <h2 className="font-display text-3xl font-semibold text-ink-900 tracking-tight">
             ¡Completaste el curso!
           </h2>
           <p className="mt-3 text-sm text-ink-700 max-w-md mx-auto">
-            Tu certificado DC-3 ha sido emitido. Puedes descargarlo o
-            consultarlo desde tu panel de certificados.
+            {certificate
+              ? "Tu certificado DC-3 ya está emitido. Puedes descargarlo o consultarlo desde tu panel de certificados."
+              : certState === "missing"
+              ? "Terminaste el curso, pero todavía no podemos mostrar tu constancia DC-3. Vuelve a intentarlo en unos minutos; si sigue sin aparecer, escríbenos desde Soporte y la emitimos por ti."
+              : "Terminaste el curso. Estamos preparando tu constancia DC-3; esto suele tardar unos segundos."}
           </p>
           <div className="mt-6 flex flex-col sm:flex-row gap-3 justify-center">
             {certificate ? (
@@ -338,20 +503,35 @@ export default function CoursePlayerPage({
               >
                 <Download className="h-4 w-4" /> Descargar DC-3
               </a>
+            ) : certState === "missing" ? (
+              <button
+                type="button"
+                onClick={() => setCertRetry((n) => n + 1)}
+                className="btn-primary inline-flex items-center gap-2"
+              >
+                <RefreshCw className="h-4 w-4" /> Buscar mi constancia de nuevo
+              </button>
             ) : (
               <button
                 type="button"
                 disabled
+                aria-live="polite"
                 className="btn-primary inline-flex items-center gap-2 opacity-70 cursor-not-allowed"
-                title="El certificado se está emitiendo…"
               >
-                <Download className="h-4 w-4" /> Emitiendo certificado…
+                <Loader2 className="h-4 w-4 animate-spin" /> Preparando tu
+                constancia…
               </button>
             )}
             <Link href="/dashboard/certificates" className="btn-secondary">
               Ver mis certificados
             </Link>
           </div>
+          {certState === "missing" && (
+            <p className="mt-4 text-xs text-ink-500">
+              Tu avance está guardado: no tienes que repetir el curso ni el
+              examen.
+            </p>
+          )}
         </div>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
@@ -473,13 +653,22 @@ export default function CoursePlayerPage({
                   const isDone = done.has(m.position);
                   const isCurrent = current === m.position;
                   const isExam = m.position === examPosition;
-                  const isLocked = isExam && !preExamPositions.every((p) => done.has(p));
+                  const isLocked = isExam
+                    ? !preExamPositions.every((p) => done.has(p))
+                    : isPositionLocked(m.position);
                   return (
                     <li key={m.id}>
                       <button
                         type="button"
                         onClick={() => !isLocked && setCurrent(m.position)}
                         disabled={isLocked}
+                        title={
+                          isLocked
+                            ? isExam
+                              ? "Completa todos los módulos para presentar el examen."
+                              : "Completa el módulo anterior para desbloquear este."
+                            : undefined
+                        }
                         className={cn(
                           "w-full text-left px-5 py-4 flex items-start gap-3 hover:bg-canvas transition-colors",
                           isCurrent && "bg-canvas",

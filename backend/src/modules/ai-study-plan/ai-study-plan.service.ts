@@ -8,8 +8,17 @@ import { Enrollment } from '../enrollments/enrollment.entity';
 import { Course } from '../courses/course.entity';
 import { CourseModule as CourseModuleEntity } from '../courses/course-module.entity';
 import { ModuleCompletion } from '../enrollments/module-completion.entity';
+import { latestEnrollmentPerCourse } from '../../common/latest-enrollments';
 
 const MODEL_ID = 'claude-haiku-5-5';
+
+// The intro is a one-line motivational framing of a plan that only changes
+// when the student's progress changes. Regenerating it on every page view was
+// burning AI budget for an identical sentence (BUG-026), so it is cached per
+// user against a fingerprint of the facts it is derived from, with a TTL so a
+// returning student still gets a fresh line the next day.
+const INTRO_CACHE_TTL_MS = 12 * 60 * 60 * 1000; // 12h
+const INTRO_CACHE_MAX_ENTRIES = 2000;
 
 export type StepKind =
   | 'lesson'
@@ -38,6 +47,11 @@ export interface StudyPlan {
 @Injectable()
 export class AiStudyPlanService {
   private readonly logger = new Logger(AiStudyPlanService.name);
+  // userId -> { fingerprint of the plan facts, generated text, expiry }.
+  private readonly introCache = new Map<
+    string,
+    { fingerprint: string; intro: string; expiresAt: number }
+  >();
 
   constructor(
     @InjectRepository(Enrollment)
@@ -58,7 +72,11 @@ export class AiStudyPlanService {
    * in-progress course + an overall "closest" summary for the countdown.
    */
   async certificateProgress(userId: string) {
-    const enrs = await this.enrollments.find({ where: { userId } });
+    // One row per course: a recertification or a historical row must not make
+    // the same course show up twice in the countdown (BUG-019).
+    const enrs = latestEnrollmentPerCourse(
+      await this.enrollments.find({ where: { userId } }),
+    );
     const items: {
       courseId: string;
       courseCode: string;
@@ -83,7 +101,7 @@ export class AiStudyPlanService {
         where: { enrollmentId: e.id, moduleId: In(lessonMods.map((m) => m.id)) },
       });
       const done = new Set(comp.map((c) => c.moduleId));
-      const earned = (e.progressPct ?? 0) >= 100;
+      const earned = e.status === 'completed' || (e.progressPct ?? 0) >= 100;
       const doneLessons = earned ? lessonMods.length : done.size;
       const total = lessonMods.length || 1;
       items.push({
@@ -112,7 +130,13 @@ export class AiStudyPlanService {
   }
 
   async forUser(userId: string): Promise<StudyPlan> {
-    const enrs = await this.enrollments.find({ where: { userId } });
+    // "My path" is a list of COURSES, so collapse recertifications and stale
+    // rows to one enrollment per course — otherwise a course the learner has
+    // already finished reappears as pending and the step count is inflated
+    // (BUG-019: NOM-009 twice, "5 courses" for 4).
+    const enrs = latestEnrollmentPerCourse(
+      await this.enrollments.find({ where: { userId } }),
+    );
 
     if (enrs.length === 0) {
       return {
@@ -137,10 +161,18 @@ export class AiStudyPlanService {
     // Order courses: in-progress (closest to done first), then not started,
     // then finished — so the plan leads with what to finish next.
     const ranked = enrs
-      .map((e) => ({ e, pct: e.progressPct ?? 0 }))
+      .map((e) => ({
+        e,
+        pct: e.progressPct ?? 0,
+        // A passed course is `status: 'completed'`. Treat that as done even if
+        // progress_pct lagged behind (older rows cap progress at 99 until the
+        // exam closes it out), so passed exams and issued certificates are not
+        // rendered as pending steps (BUG-019).
+        done: e.status === 'completed' || (e.progressPct ?? 0) >= 100,
+      }))
       .sort((a, b) => {
-        const aDone = a.pct >= 100 ? 1 : 0;
-        const bDone = b.pct >= 100 ? 1 : 0;
+        const aDone = a.done ? 1 : 0;
+        const bDone = b.done ? 1 : 0;
         if (aDone !== bDone) return aDone - bDone; // unfinished first
         return b.pct - a.pct; // more progress first
       });
@@ -148,7 +180,7 @@ export class AiStudyPlanService {
     const steps: StudyStep[] = [];
     let firstCurrentSet = false;
 
-    for (const { e, pct } of ranked) {
+    for (const { e, done: courseDone } of ranked) {
       const course = await this.courses.findOne({ where: { id: e.courseId } });
       if (!course) continue;
       const mods = await this.modules.find({
@@ -161,7 +193,6 @@ export class AiStudyPlanService {
         where: { enrollmentId: e.id, moduleId: In(mods.map((m) => m.id)) },
       });
       const doneModuleIds = new Set(comp.map((c) => c.moduleId));
-      const courseDone = pct >= 100;
 
       // The exam is the last module by convention.
       const examModule = mods[mods.length - 1];
@@ -249,8 +280,25 @@ export class AiStudyPlanService {
     };
   }
 
-  /** Short AI framing for the plan; falls back to a template. */
+  /**
+   * Short AI framing for the plan; falls back to a template.
+   *
+   * Cached per user against a fingerprint of `facts`: as long as the student's
+   * progress hasn't moved (and the TTL hasn't elapsed) we reuse the sentence
+   * instead of paying for an identical generation on every page view.
+   */
   private async buildIntro(userId: string, facts: any): Promise<string> {
+    const fingerprint = JSON.stringify(facts);
+    const now = Date.now();
+    const cached = userId ? this.introCache.get(userId) : undefined;
+    if (
+      cached &&
+      cached.fingerprint === fingerprint &&
+      cached.expiresAt > now
+    ) {
+      return cached.intro;
+    }
+
     const policy = await this.policy.get();
     const apiKey = policy.coachEnabled
       ? await this.settings.resolve('anthropic_api_key')
@@ -303,7 +351,7 @@ export class AiStudyPlanService {
               inputTokens: data.usage?.input_tokens ?? 0,
               outputTokens: data.usage?.output_tokens ?? 0,
             });
-            return txt.slice(0, 220);
+            return this.cacheIntro(userId, fingerprint, txt.slice(0, 220));
           }
         }
       } catch (e) {
@@ -311,11 +359,33 @@ export class AiStudyPlanService {
       }
     }
 
-    // Fallback.
-    if (facts.completedSteps >= facts.totalSteps) {
-      return '¡Completaste todo tu plan de estudio! Excelente trabajo.';
+    // Fallback — cached too, so a failing/disabled AI doesn't retry per view.
+    const fallback =
+      facts.completedSteps >= facts.totalSteps
+        ? '¡Completaste todo tu plan de estudio! Excelente trabajo.'
+        : `Tu plan de estudio tiene ${
+            facts.totalSteps - facts.completedSteps
+          } paso(s) por completar. Sigue el orden sugerido para obtener tu certificado.`;
+    return this.cacheIntro(userId, fingerprint, fallback);
+  }
+
+  /** Stores the intro for this user + plan state and returns it unchanged. */
+  private cacheIntro(
+    userId: string,
+    fingerprint: string,
+    intro: string,
+  ): string {
+    if (!userId) return intro;
+    this.introCache.set(userId, {
+      fingerprint,
+      intro,
+      expiresAt: Date.now() + INTRO_CACHE_TTL_MS,
+    });
+    // Bound the map: drop the oldest insertions once it grows too large.
+    if (this.introCache.size > INTRO_CACHE_MAX_ENTRIES) {
+      const oldest = this.introCache.keys().next().value;
+      if (oldest) this.introCache.delete(oldest);
     }
-    const remaining = facts.totalSteps - facts.completedSteps;
-    return `Tu plan de estudio tiene ${remaining} paso(s) por completar. Sigue el orden sugerido para obtener tu certificado.`;
+    return intro;
   }
 }

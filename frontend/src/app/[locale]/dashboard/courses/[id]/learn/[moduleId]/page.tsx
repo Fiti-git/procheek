@@ -118,30 +118,48 @@ export default function LearnPage({
   const allInteractiveDone = requiredInteractive.every((b) =>
     doneIds.has(b.id),
   );
-  const narrationDone = narration.done || !narration.supported;
-  const canAdvance = allInteractiveDone && narrationDone;
+
+  /**
+   * Advancing depends ONLY on the learning activities (BUG-036).
+   *
+   * Narration used to be part of this condition. When the natural voice
+   * endpoint failed (502) the browser-speech fallback could stop without
+   * firing `onend`, leaving `narration.done` false forever: the bar froze at
+   * 75%, "Siguiente" never unlocked, the module never completed and the final
+   * exam stayed locked. Gating on audio is also an accessibility failure —
+   * a deaf learner, a muted tab or a browser without speech synthesis must
+   * still be able to finish the lesson. Audio is now an aid, never a gate.
+   */
+  const canAdvance = allInteractiveDone;
 
   const completedCount = requiredInteractive.filter((b) =>
     doneIds.has(b.id),
   ).length;
 
-  // Combined progress: blend narration progress with interaction completion.
-  const interactionPct = requiredInteractive.length
-    ? completedCount / requiredInteractive.length
-    : 1;
-  const overallPct = Math.round(
-    (narration.progress * 0.5 + interactionPct * 0.5) * 100,
-  );
+  // The lesson bar tracks the activities, which is what actually gates the
+  // module, so it can always reach 100%. Narration has its own indicator.
+  const overallPct = requiredInteractive.length
+    ? Math.round((completedCount / requiredInteractive.length) * 100)
+    : 100;
 
   const goNext = async () => {
     // Fetch sibling modules to find the next one.
     try {
-      const mods = await apiGet<Array<{ id: string; position: number }>>(
-        `/courses/${courseId}/modules`,
-      );
+      const mods = await apiGet<
+        Array<{ id: string; position: number; blockCount?: number }>
+      >(`/courses/${courseId}/modules`);
       const current = mods.find((m) => m.id === moduleId);
+      // Skip modules with no authored blocks: their lesson page has nothing to
+      // show ("Esta lección aún no tiene contenido interactivo"), which would
+      // dead-end the learner mid-course. On production every real course has an
+      // empty "Módulo 3", so this path is hit constantly.
       const next = mods
-        .filter((m) => current && m.position > current.position)
+        .filter(
+          (m) =>
+            current &&
+            m.position > current.position &&
+            (m.blockCount ?? 0) > 0,
+        )
         .sort((a, b) => a.position - b.position)[0];
       narration.stop();
       if (next) {
@@ -227,7 +245,14 @@ export default function LearnPage({
             </button>
           )}
           <div className="flex-1">
-            <div className="h-2 rounded-full bg-ink-100 overflow-hidden">
+            <div
+              className="h-2 rounded-full bg-ink-100 overflow-hidden"
+              role="progressbar"
+              aria-valuenow={overallPct}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-label="Avance de las actividades de la lección"
+            >
               <div
                 className="h-full bg-brand-500 transition-all duration-300"
                 style={{ width: `${overallPct}%` }}
@@ -238,12 +263,18 @@ export default function LearnPage({
             {overallPct}%
           </span>
         </div>
-        {!narration.supported && (
+        {!narration.supported ? (
           <p className="mt-1 text-xs text-ink-400">
             <Volume2 className="inline h-3 w-3" /> La narración por voz no está
-            disponible en este navegador.
+            disponible en este navegador. Puedes leer la lección y continuar
+            normalmente.
           </p>
-        )}
+        ) : narration.failed ? (
+          <p className="mt-1 text-xs text-amber-600">
+            <Volume2 className="inline h-3 w-3" /> No pudimos reproducir la
+            narración. Puedes leer la lección y continuar normalmente.
+          </p>
+        ) : null}
       </div>
 
       {/* Blocks */}
@@ -263,9 +294,7 @@ export default function LearnPage({
         {!canAdvance && (
           <div className="mb-3 flex items-center gap-2 text-sm text-ink-400">
             <Lock className="h-4 w-4" />
-            {!narrationDone
-              ? "Termina de escuchar la lección para continuar."
-              : `Completa las actividades (${completedCount}/${requiredInteractive.length}) para continuar.`}
+            {`Completa las actividades (${completedCount}/${requiredInteractive.length}) para continuar.`}
           </div>
         )}
         <button

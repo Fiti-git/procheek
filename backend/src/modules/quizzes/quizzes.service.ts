@@ -43,12 +43,14 @@ export class QuizzesService {
 
   async upsert(dto: UpsertQuizDto): Promise<Quiz> {
     const course = await this.courses.findOne({ where: { id: dto.courseId } });
-    if (!course) throw new BadRequestException('courseId not found');
+    if (!course) throw new BadRequestException('No encontramos el curso seleccionado. Actualiza la página e inténtalo de nuevo.');
 
     // Assign IDs to any new questions, validate correctIndex bounds.
     const questions: QuizQuestion[] = dto.questions.map((q) => {
       if (q.correctIndex >= q.choices.length) {
-        throw new BadRequestException(`correctIndex out of range for question "${q.prompt.slice(0, 40)}..."`);
+        throw new BadRequestException(
+          `La pregunta "${q.prompt.slice(0, 60)}" no tiene marcada una respuesta correcta válida. Revísala antes de guardar.`,
+        );
       }
       return {
         id: q.id || randomUUID(),
@@ -85,7 +87,7 @@ export class QuizzesService {
 
   async findByCourseForLearner(courseId: string, actor: RequestUser): Promise<QuizForLearner> {
     const quiz = await this.quizzes.findOne({ where: { courseId } });
-    if (!quiz) throw new NotFoundException('No quiz for this course');
+    if (!quiz) throw new NotFoundException('Este curso todavía no tiene evaluación.');
     const priorAttempts = await this.attempts.find({
       where: { quizId: quiz.id, userId: actor.userId },
       order: { startedAt: 'DESC' },
@@ -108,16 +110,18 @@ export class QuizzesService {
 
   async submitAttempt(quizId: string, dto: SubmitAttemptDto, actor: RequestUser) {
     const quiz = await this.quizzes.findOne({ where: { id: quizId } });
-    if (!quiz) throw new NotFoundException('Quiz not found');
+    if (!quiz) throw new NotFoundException('No encontramos esta evaluación.');
 
     const enrollment = await this.enrollments.findOne({
       where: { userId: actor.userId, courseId: quiz.courseId },
     });
-    if (!enrollment) throw new ForbiddenException('Not enrolled in this course');
+    if (!enrollment) throw new ForbiddenException('No estás inscrito en este curso.');
 
     const priorCount = await this.attempts.count({ where: { quizId, userId: actor.userId } });
     if (priorCount >= quiz.maxAttempts) {
-      throw new BadRequestException(`Max attempts (${quiz.maxAttempts}) reached`);
+      throw new BadRequestException(
+        `Ya usaste tus ${quiz.maxAttempts} intentos disponibles para esta evaluación.`,
+      );
     }
 
     const answerMap = new Map(dto.answers.map((a) => [a.questionId, a.choiceIndex]));

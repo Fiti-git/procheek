@@ -59,6 +59,32 @@ describe('TrainingService sessions', () => {
     expect(res.deliveredAt).toBeInstanceOf(Date);
   });
 
+  // BUG-035: a delivered session backs the DC-3, so it cannot be cancelled.
+  it('updateSession cannot cancel a delivered session', async () => {
+    const { svc, sessions } = make();
+    sessions.findOne.mockResolvedValue({ id: 's-1', capacitadorId: 'cap', status: 'delivered' });
+    await expect(
+      svc.updateSession('s-1', { status: 'canceled' } as any, capacitador),
+    ).rejects.toThrow(BadRequestException);
+  });
+
+  it('updateSession still allows editing details of a delivered session', async () => {
+    const { svc, sessions } = make();
+    sessions.findOne.mockResolvedValue({ id: 's-1', capacitadorId: 'cap', status: 'delivered' });
+    const res: any = await svc.updateSession(
+      's-1',
+      { attendeeCount: 15, status: 'delivered' } as any,
+      capacitador,
+    );
+    expect(res.attendeeCount).toBe(15);
+  });
+
+  it('deleteSession blocks a capacitador deleting a delivered session', async () => {
+    const { svc, sessions } = make();
+    sessions.findOne.mockResolvedValue({ id: 's-1', capacitadorId: 'cap', status: 'delivered' });
+    await expect(svc.deleteSession('s-1', capacitador)).rejects.toThrow(BadRequestException);
+  });
+
   it('updateSession by non-owner Forbidden', async () => {
     const { svc, sessions } = make();
     sessions.findOne.mockResolvedValue({ id: 's-1', capacitadorId: 'other' });
@@ -167,9 +193,10 @@ describe('TrainingService appointments', () => {
 describe('TrainingService dashboardSummary', () => {
   it('aggregates hours delivered and avg attendees', async () => {
     const { svc, sessions, appointments } = make();
+    const thisMonth = new Date();
     sessions.find.mockResolvedValue([
-      { status: 'delivered', durationHours: 4, attendeeCount: 10 },
-      { status: 'scheduled', durationHours: 2, attendeeCount: 5 },
+      { status: 'delivered', durationHours: 4, attendeeCount: 10, deliveredAt: thisMonth },
+      { status: 'scheduled', durationHours: 2, attendeeCount: 5, scheduledAt: thisMonth },
     ]);
     appointments.count.mockResolvedValue(3);
     const res = await svc.dashboardSummary(capacitador);
@@ -177,6 +204,41 @@ describe('TrainingService dashboardSummary', () => {
     expect(res.hours_delivered).toBe(4);
     expect(res.avg_attendees).toBe(7.5);
     expect(res.upcoming_appointments).toBe(3);
+  });
+
+  // BUG-016: a session scheduled months ago but delivered this month must
+  // count toward this month, and the admin must see the whole operation.
+  it('counts a session delivered this month but scheduled in a past month', async () => {
+    const { svc, sessions } = make();
+    const now = new Date();
+    const longAgo = new Date(now.getFullYear() - 1, 0, 15);
+    sessions.find.mockResolvedValue([
+      { status: 'delivered', durationHours: 8, attendeeCount: 12, scheduledAt: longAgo, deliveredAt: now },
+    ]);
+    const res = await svc.dashboardSummary(capacitador);
+    expect(res.sessions_this_month).toBe(1);
+    expect(res.hours_delivered).toBe(8);
+  });
+
+  it('excludes a session delivered in a previous month', async () => {
+    const { svc, sessions } = make();
+    const longAgo = new Date(new Date().getFullYear() - 1, 0, 15);
+    sessions.find.mockResolvedValue([
+      { status: 'delivered', durationHours: 8, attendeeCount: 12, scheduledAt: longAgo, deliveredAt: longAgo },
+    ]);
+    const res = await svc.dashboardSummary(capacitador);
+    expect(res.sessions_this_month).toBe(0);
+    expect(res.hours_delivered).toBe(0);
+  });
+
+  it('admin summary is not scoped to the admin user id', async () => {
+    const { svc, sessions, appointments } = make();
+    sessions.find.mockResolvedValue([]);
+    appointments.count.mockResolvedValue(0);
+    await svc.dashboardSummary(admin);
+    const where = sessions.find.mock.calls[0][0].where;
+    expect(where[0].capacitadorId).toBeUndefined();
+    expect(appointments.count.mock.calls[0][0].where[0].assignedUserId).toBeUndefined();
   });
 
   it('dashboardSummary rejects employee', async () => {

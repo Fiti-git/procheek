@@ -37,11 +37,20 @@ export interface LearnerStats {
   email: string;
   fullName: string;
   companyId: string | null;
+  /** Human-readable company name — the CSV shows this, not the UUID. */
+  companyName: string | null;
   enrollments: number;
   completions: number;
   certificates: number;
   totalWatchSec: number;
   lastActivityAt: string | null;
+}
+
+export interface ActivityItem {
+  id: string;
+  title: string;
+  description: string | null;
+  at: string;
 }
 
 @Injectable()
@@ -73,7 +82,11 @@ export class AnalyticsService {
       ? await this.ds.query(`SELECT COUNT(*)::int AS users FROM users WHERE id = ANY($1::uuid[])`, [userIds])
       : await this.ds.query(`SELECT COUNT(*)::int AS users FROM users`);
 
-    const [{ courses }] = await this.ds.query(`SELECT COUNT(*)::int AS courses FROM courses WHERE deleted_at IS NULL`);
+    // Only published courses: "Cursos activos" must match what the Store/catalog
+    // shows. Counting drafts made Reports say 8 where the catalog showed 7.
+    const [{ courses }] = await this.ds.query(
+      `SELECT COUNT(*)::int AS courses FROM courses WHERE deleted_at IS NULL AND is_published = true`,
+    );
 
     const [{ enrollments }] = await this.ds.query(
       `SELECT COUNT(*)::int AS enrollments FROM enrollments ${userScope}`,
@@ -83,8 +96,12 @@ export class AnalyticsService {
       `SELECT COUNT(*)::int AS completions FROM enrollments ${userScope}${userScope ? ' AND ' : 'WHERE '}status = 'completed'`,
       params,
     );
+    // "Certificados emitidos" excludes revoked ones — a revoked certificate is
+    // no longer valid evidence of compliance.
     const [{ certificates }] = await this.ds.query(
-      `SELECT COUNT(*)::int AS certificates FROM certificates ${userScope}`,
+      `SELECT COUNT(*)::int AS certificates
+         FROM certificates
+        ${userScope}${userScope ? ' AND ' : 'WHERE '}revoked_at IS NULL`,
       params,
     );
     const [{ revenue }] = await this.ds.query(
@@ -132,6 +149,67 @@ export class AnalyticsService {
     };
   }
 
+  /**
+   * Recent platform activity for the Reports screen: issued and revoked
+   * certificates, settled payments and new enrollments, newest first.
+   * `recentActivity` used to be hardcoded to `[]`, so the panel always said
+   * "Sin actividad reciente" even on a busy month (BUG-021).
+   */
+  async recentActivity(actor: RequestUser, limit = 12): Promise<ActivityItem[]> {
+    const userIds = await this.scopeUserIds(actor);
+    const params: unknown[] = userIds ? [userIds] : [];
+    const only = (col: string) =>
+      userIds ? `AND ${col} = ANY($1::uuid[])` : '';
+
+    const rows = await this.ds.query(
+      `(
+         SELECT 'cert-' || cert.id::text AS id,
+                CASE WHEN cert.revoked_at IS NULL
+                     THEN 'Certificado emitido' ELSE 'Certificado revocado' END AS title,
+                COALESCE(u.first_name || ' ' || u.last_name, u.email) || ' — ' || c.title_es AS description,
+                COALESCE(cert.revoked_at, cert.issued_at) AS at
+           FROM certificates cert
+           JOIN users u ON u.id = cert.user_id
+           JOIN courses c ON c.id = cert.course_id
+          WHERE true ${only('cert.user_id')}
+       )
+       UNION ALL
+       (
+         SELECT 'pay-' || p.id::text AS id,
+                'Pago recibido' AS title,
+                COALESCE(u.first_name || ' ' || u.last_name, u.email, 'Sin usuario')
+                  || ' — $' || to_char(p.amount_mxn, 'FM999G999G990D00') || ' MXN' AS description,
+                COALESCE(p.paid_at, p.created_at) AS at
+           FROM payments p
+           LEFT JOIN users u ON u.id = p.user_id
+          WHERE p.status = 'paid' ${only('p.user_id')}
+       )
+       UNION ALL
+       (
+         SELECT 'enr-' || e.id::text AS id,
+                'Nueva inscripción' AS title,
+                COALESCE(u.first_name || ' ' || u.last_name, u.email) || ' — ' || c.title_es AS description,
+                e.enrolled_at AS at
+           FROM enrollments e
+           JOIN users u ON u.id = e.user_id
+           JOIN courses c ON c.id = e.course_id
+          WHERE true ${only('e.user_id')}
+       )
+       ORDER BY at DESC NULLS LAST
+       LIMIT ${Math.max(1, Math.min(50, limit))}`,
+      params,
+    );
+
+    return rows
+      .filter((r: any) => r.at != null)
+      .map((r: any) => ({
+        id: r.id,
+        title: r.title,
+        description: r.description ?? null,
+        at: r.at instanceof Date ? r.at.toISOString() : String(r.at),
+      }));
+  }
+
   async courses(actor: RequestUser): Promise<CourseStats[]> {
     const userIds = await this.scopeUserIds(actor);
     const scopedEnrJoin = userIds ? `AND e.user_id = ANY($1::uuid[])` : '';
@@ -164,7 +242,7 @@ export class AnalyticsService {
          ) AS avg_watch_pct
        FROM courses c
        LEFT JOIN enrollments e ON e.course_id = c.id ${scopedEnrJoin}
-       WHERE c.deleted_at IS NULL
+       WHERE c.deleted_at IS NULL AND c.is_published = true
        GROUP BY c.id
        ORDER BY enrollments DESC, c.created_at DESC`,
       params,
@@ -185,12 +263,17 @@ export class AnalyticsService {
 
   /**
    * Revenue by month for the last 12 calendar months (inclusive of current).
-   * Falls back to joining `courses.price_mxn` because `enrollments` does not
-   * carry a `price_paid_mxn` column yet. Chronological ascending.
+   *
+   * Reads `payments` — the same source as `overview().revenueMxn` — so the
+   * chart and the Summary CSV can never disagree. The previous version summed
+   * `courses.price_mxn` for every enrollment, counting free/assigned
+   * enrollments and ignoring whether the payment actually settled, which made
+   * a single month exceed the reported total revenue (BUG-049).
+   * Chronological ascending.
    */
   async salesByMonth(actor: RequestUser): Promise<Array<{ month: string; total: number; count: number }>> {
     const userIds = await this.scopeUserIds(actor);
-    const scope = userIds ? `AND e.user_id = ANY($1::uuid[])` : '';
+    const scope = userIds ? `AND p.user_id = ANY($1::uuid[])` : '';
     const params = userIds ? [userIds] : [];
 
     const rows = await this.ds.query(
@@ -200,13 +283,13 @@ export class AnalyticsService {
        )
        SELECT
          m.month AS month,
-         COALESCE(SUM(c.price_mxn), 0)::float AS total,
-         COUNT(e.id)::int AS count
+         COALESCE(SUM(p.amount_mxn), 0)::float AS total,
+         COUNT(p.id)::int AS count
        FROM months m
-       LEFT JOIN enrollments e
-         ON to_char(e.enrolled_at, 'YYYY-MM') = m.month
+       LEFT JOIN payments p
+         ON to_char(COALESCE(p.paid_at, p.created_at), 'YYYY-MM') = m.month
+         AND p.status = 'paid'
          ${scope}
-       LEFT JOIN courses c ON c.id = e.course_id
        GROUP BY m.month
        ORDER BY m.month ASC`,
       params,
@@ -230,6 +313,7 @@ export class AnalyticsService {
          u.email,
          u.first_name || ' ' || u.last_name AS full_name,
          u.company_id,
+         co.legal_name AS company_name,
          (SELECT COUNT(*)::int FROM enrollments WHERE user_id = u.id) AS enrollments,
          (SELECT COUNT(*)::int FROM enrollments WHERE user_id = u.id AND status = 'completed') AS completions,
          (SELECT COUNT(*)::int FROM certificates WHERE user_id = u.id) AS certificates,
@@ -247,6 +331,7 @@ export class AnalyticsService {
              WHERE e.user_id = u.id)
          ) AS last_activity_at
        FROM users u
+       LEFT JOIN companies co ON co.id = u.company_id
        ${scope}
        ORDER BY last_activity_at DESC NULLS LAST
        LIMIT 200`,
@@ -258,6 +343,7 @@ export class AnalyticsService {
       email: r.email,
       fullName: r.full_name,
       companyId: r.company_id,
+      companyName: r.company_name ?? null,
       enrollments: r.enrollments,
       completions: r.completions,
       certificates: r.certificates,

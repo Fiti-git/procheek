@@ -18,8 +18,9 @@ function make() {
   const enrollments = repo();
   const certificates = repo();
   const audit = { record: jest.fn().mockResolvedValue(undefined) } as any;
-  const svc = new CompaniesService(companies, users, enrollments, certificates, audit);
-  return { svc, companies, users, enrollments, certificates, audit };
+  const ds = { query: jest.fn().mockResolvedValue([]) } as any;
+  const svc = new CompaniesService(companies, users, enrollments, certificates, ds, audit);
+  return { svc, companies, users, enrollments, certificates, ds, audit };
 }
 
 const admin = { userId: 'a', email: 'a@x.com', role: Role.PRINCIPAL_ADMIN };
@@ -147,5 +148,53 @@ describe('CompaniesService', () => {
     expect(res).toEqual({ id: 'c-1', deleted: true });
     expect(companies.softRemove).toHaveBeenCalled();
     expect(audit.record).toHaveBeenCalledWith(expect.objectContaining({ action: 'company.delete' }));
+  });
+  it('memberCompliance scores completed/assigned courses, not certificates', async () => {
+    const { svc, users, enrollments, certificates } = make();
+    users.findOne.mockResolvedValue({ id: 'm-1', companyId: 'co-1' });
+    // 2 of 5 courses done, but only 1 active certificate.
+    enrollments.count = jest
+      .fn()
+      .mockResolvedValueOnce(5)
+      .mockResolvedValueOnce(2);
+    certificates.find.mockResolvedValue([
+      { revokedAt: null, expiresAt: null },
+      { revokedAt: new Date('2026-01-01'), expiresAt: null },
+    ]);
+    const res = await svc.memberCompliance('m-1', admin);
+    expect(res.coursesEnrolled).toBe(5);
+    expect(res.coursesCompleted).toBe(2);
+    // 2/5 = 40%, not 1/5 = 20% (BUG-023).
+    expect(res.complianceRate).toBe(0.4);
+  });
+
+  it('myMembers returns roster, compliance and company type in ONE query', async () => {
+    const { svc, users, ds } = make();
+    users.findOne.mockResolvedValue({ id: 'ca', companyId: 'co-1' });
+    ds.query.mockResolvedValue([
+      {
+        id: 'm-1',
+        email: 'sub@x.com',
+        first_name: 'Carlos',
+        last_name: 'Subcontratista',
+        role_code: 'subcontractor',
+        is_active: true,
+        created_at: new Date('2026-01-01'),
+        company_id: 'co-2',
+        company_name: 'Sub SA',
+        company_type: 'subcontractor',
+        courses_enrolled: 4,
+        courses_completed: 3,
+        certificates_active: 3,
+        certificates_expired: 0,
+        last_activity_at: new Date('2026-12-16T17:39:14Z'),
+      },
+    ]);
+    const res: any[] = await svc.myMembers(clientAdmin);
+    // One query for the whole roster — no request per member (BUG-023).
+    expect(ds.query).toHaveBeenCalledTimes(1);
+    expect(res[0].companyType).toBe('subcontractor');
+    expect(res[0].lastActivityAt).toEqual(new Date('2026-12-16T17:39:14Z'));
+    expect(res[0].compliance.complianceRate).toBe(0.75);
   });
 });

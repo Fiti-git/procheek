@@ -36,6 +36,9 @@ function IntegrationsInner() {
   const [loading, setLoading] = useState(true);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [reveal, setReveal] = useState<Record<string, boolean>>({});
+  // Campo de solo lectura hasta que el usuario lo enfoca: evita que Chrome
+  // autocomplete la contraseña guardada de la sesión dentro de la clave API.
+  const [readyToEdit, setReadyToEdit] = useState<Record<string, boolean>>({});
   const [savingKey, setSavingKey] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -71,6 +74,11 @@ function IntegrationsInner() {
       });
       setDrafts((d) => {
         const next = { ...d };
+        delete next[key];
+        return next;
+      });
+      setReadyToEdit((r) => {
+        const next = { ...r };
         delete next[key];
         return next;
       });
@@ -167,6 +175,21 @@ function IntegrationsInner() {
                         value={draft ?? ""}
                         onChange={(e) =>
                           setDrafts((d) => ({ ...d, [p.key]: e.target.value }))
+                        }
+                        name={`integration-key-${p.key}`}
+                        id={`integration-key-${p.key}`}
+                        autoComplete="new-password"
+                        autoCorrect="off"
+                        autoCapitalize="off"
+                        spellCheck={false}
+                        data-form-type="other"
+                        data-lpignore="true"
+                        data-1p-ignore="true"
+                        readOnly={readyToEdit[p.key] !== true}
+                        onFocus={() =>
+                          setReadyToEdit((r) =>
+                            r[p.key] ? r : { ...r, [p.key]: true },
+                          )
                         }
                         placeholder={
                           p.configured

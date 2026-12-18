@@ -1,7 +1,10 @@
 {
   "slug": "cursos",
   "title": "Cursos y aprendizaje",
-  "roleAudience": "employee",
+  "roleAudience": [
+    "employee",
+    "clientAdmin"
+  ],
   "steps": [
     {
       "n": 1,
@@ -12,10 +15,10 @@
         {
           "letter": "a",
           "box": {
-            "x": 282,
-            "y": 278,
-            "w": 1132,
-            "h": 12
+            "x": 303,
+            "y": 237,
+            "w": 60,
+            "h": 60
           },
           "selector": "main [class*=\"grid\" i], main ul, main section:has(a[href*=\"/dashboard/courses/\"])",
           "labelEs": "Cursos inscritos",
@@ -26,7 +29,7 @@
           "letter": "b",
           "box": {
             "x": 392,
-            "y": 213,
+            "y": 960,
             "w": 172,
             "h": 48
           },
@@ -34,6 +37,19 @@
           "labelEs": "Cursos disponibles",
           "descEs": "Cambia a la pestaña del catálogo para inscribirte a nuevos cursos.",
           "color": "#2563EB"
+        },
+        {
+          "letter": "c",
+          "box": {
+            "x": 1263,
+            "y": 243,
+            "w": 130,
+            "h": 48
+          },
+          "selector": "a[href*=\"/dashboard/courses/\"]",
+          "labelEs": "Tarjeta de curso",
+          "descEs": "Abre el curso para retomar tu progreso o iniciar el temario.",
+          "color": "#DC2626"
         }
       ]
     },
@@ -46,15 +62,28 @@
         {
           "letter": "a",
           "box": {
-            "x": 282,
-            "y": 278,
-            "w": 1132,
-            "h": 3011
+            "x": 303,
+            "y": 0,
+            "w": 60,
+            "h": 60
           },
           "selector": "main [class*=\"grid\" i], main section",
           "labelEs": "Catálogo disponible",
           "descEs": "Cursos ofertados por tu organización según tu perfil.",
           "color": "#059669"
+        },
+        {
+          "letter": "b",
+          "box": {
+            "x": 1263,
+            "y": 0,
+            "w": 130,
+            "h": 48
+          },
+          "selector": "main a[href*=\"/dashboard/courses/\"], main [class*=\"card\" i]",
+          "labelEs": "Tarjeta de curso",
+          "descEs": "Muestra título, duración, nivel y estado de inscripción.",
+          "color": "#FBB601"
         }
       ]
     },
@@ -68,9 +97,9 @@
           "letter": "a",
           "box": {
             "x": 282,
-            "y": 116,
+            "y": 122,
             "w": 1132,
-            "h": 52
+            "h": 48
           },
           "selector": "main h1, main header",
           "labelEs": "Encabezado del curso",
@@ -86,17 +115,30 @@
       "image": "screens/cursos-04.png",
       "annotations": [
         {
-          "letter": "a",
+          "letter": "b",
           "box": {
-            "x": 282,
-            "y": 116,
-            "w": 1132,
-            "h": 52
+            "x": 474,
+            "y": 251,
+            "w": 748,
+            "h": 154
           },
-          "selector": "main h1, main h2",
-          "labelEs": "Título del módulo",
-          "descEs": "Identifica el módulo que estás estudiando.",
-          "color": "#059669"
+          "selector": "main article, main [class*=\"prose\" i], main [class*=\"content\" i]",
+          "labelEs": "Contenido del módulo",
+          "descEs": "Cuerpo con lectura o video de estudio.",
+          "color": "#2563EB"
+        },
+        {
+          "letter": "d",
+          "box": {
+            "x": 1083,
+            "y": 1439,
+            "w": 118,
+            "h": 48
+          },
+          "selector": "a:has-text(\"Siguiente\"), button:has-text(\"Siguiente\")",
+          "labelEs": "Siguiente módulo",
+          "descEs": "Continúa con el siguiente módulo del temario.",
+          "color": "#FBB601"
         }
       ]
     },
@@ -105,7 +147,21 @@
       "title": "Evaluación del curso",
       "descEs": "Al final del temario deberás responder la evaluación. Cada pregunta tiene opciones de respuesta única; envía tus respuestas al terminar.",
       "image": "screens/cursos-05.png",
-      "annotations": []
+      "annotations": [
+        {
+          "letter": "a",
+          "box": {
+            "x": 458,
+            "y": 111,
+            "w": 780,
+            "h": 84
+          },
+          "selector": "main h1, main h2, main [class*=\"question\" i]",
+          "labelEs": "Pregunta",
+          "descEs": "Enunciado de la pregunta actual.",
+          "color": "#059669"
+        }
+      ]
     }
   ]
 }

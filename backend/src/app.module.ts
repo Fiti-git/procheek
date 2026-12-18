@@ -17,6 +17,7 @@ import { PaymentsModule } from './modules/payments/payments.module';
 import { CfdiModule } from './modules/cfdi/cfdi.module';
 import { UploadsModule } from './modules/uploads/uploads.module';
 import { AnalyticsModule } from './modules/analytics/analytics.module';
+import { SearchModule } from './modules/search/search.module';
 import { LibraryModule } from './modules/library/library.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
 import { SupportModule } from './modules/support/support.module';
@@ -66,6 +67,7 @@ import { AiStudyPlanModule } from './modules/ai-study-plan/ai-study-plan.module'
     CfdiModule,
     UploadsModule,
     AnalyticsModule,
+    SearchModule,
     LibraryModule,
     NotificationsModule,
     SupportModule,

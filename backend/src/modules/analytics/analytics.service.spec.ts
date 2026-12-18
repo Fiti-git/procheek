@@ -68,6 +68,100 @@ describe('AnalyticsService.overview', () => {
   });
 });
 
+describe('AnalyticsService.overview query shape', () => {
+  it('counts only published courses and non-revoked certificates', async () => {
+    const ds = makeDs([
+      [{ users: 1 }],
+      [{ courses: 7 }],
+      [{ enrollments: 1 }],
+      [{ completions: 1 }],
+      [{ certificates: 7 }],
+      [{ revenue: 0 }],
+      [{ total: 0, passed: 0 }],
+      [{ avg_pct: null }],
+    ]);
+    const svc = new AnalyticsService(ds);
+    await svc.overview(admin);
+    const sql: string[] = ds.query.mock.calls.map((c: any[]) => c[0]);
+    expect(sql[1]).toMatch(/is_published = true/);
+    expect(sql[4]).toMatch(/revoked_at IS NULL/);
+  });
+});
+
+describe('AnalyticsService.salesByMonth', () => {
+  it('reads settled payments, the same source as total revenue', async () => {
+    const ds = makeDs([[{ month: '2026-12', total: 11832, count: 4 }]]);
+    const svc = new AnalyticsService(ds);
+    const res = await svc.salesByMonth(admin);
+    const sql: string = ds.query.mock.calls[0][0];
+    expect(sql).toMatch(/FROM months m/);
+    expect(sql).toMatch(/LEFT JOIN payments p/);
+    expect(sql).toMatch(/p\.status = 'paid'/);
+    // Must NOT fall back to catalogue prices per enrollment (BUG-049).
+    expect(sql).not.toMatch(/price_mxn/);
+    expect(res[0].total).toBe(11832);
+  });
+});
+
+describe('AnalyticsService.recentActivity', () => {
+  it('maps certificates, payments and enrollments newest first', async () => {
+    const ds = makeDs([
+      [
+        {
+          id: 'cert-1',
+          title: 'Certificado revocado',
+          description: 'Ana P — NOM-009',
+          at: new Date('2026-12-10T10:00:00Z'),
+        },
+        {
+          id: 'pay-1',
+          title: 'Pago recibido',
+          description: 'Luis R — $1,500.00 MXN',
+          at: '2026-12-09T10:00:00Z',
+        },
+        { id: 'enr-1', title: 'Nueva inscripción', description: null, at: null },
+      ],
+    ]);
+    const svc = new AnalyticsService(ds);
+    const res = await svc.recentActivity(admin);
+    // The row with no timestamp is dropped.
+    expect(res).toHaveLength(2);
+    expect(res[0].title).toBe('Certificado revocado');
+    expect(res[0].at).toBe('2026-12-10T10:00:00.000Z');
+    expect(res[1].description).toBe('Luis R — $1,500.00 MXN');
+  });
+
+  it('returns nothing extra for a scoped client (scope query runs first)', async () => {
+    const ds = makeDs([[{ id: 'u-1' }], []]);
+    const svc = new AnalyticsService(ds);
+    await expect(svc.recentActivity(client)).resolves.toEqual([]);
+  });
+});
+
+describe('AnalyticsService.learners', () => {
+  it('exposes the company name, not only the internal id', async () => {
+    const ds = makeDs([
+      [
+        {
+          user_id: 'u-1',
+          email: 'e@x.com',
+          full_name: 'H X',
+          company_id: 'co-1',
+          company_name: 'Constructora Demo SA de CV',
+          enrollments: 1,
+          completions: 1,
+          certificates: 1,
+          total_watch_sec: 0,
+          last_activity_at: '2026-12-16T17:39:14.000Z',
+        },
+      ],
+    ]);
+    const svc = new AnalyticsService(ds);
+    const res = await svc.learners(admin);
+    expect(res[0].companyName).toBe('Constructora Demo SA de CV');
+  });
+});
+
 describe('AnalyticsService.courses', () => {
   it('returns per-course rows with completion rate', async () => {
     const ds = makeDs([
@@ -86,6 +180,8 @@ describe('AnalyticsService.courses', () => {
     ]);
     const svc = new AnalyticsService(ds);
     const res = await svc.courses(admin);
+    // Unpublished drafts must not reach the Courses CSV (BUG-050).
+    expect(ds.query.mock.calls[0][0]).toMatch(/c\.is_published = true/);
     expect(res).toHaveLength(1);
     expect(res[0].completionRate).toBe(50);
     expect(res[0].avgQuizScore).toBe(83);
