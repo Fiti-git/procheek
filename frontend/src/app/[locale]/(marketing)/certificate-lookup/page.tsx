@@ -270,10 +270,14 @@ export default function CertificateLookupPage() {
                       ? "Certificado válido y vigente"
                       : displayCert.estado === "por-vencer"
                         ? "Certificado próximo a vencer"
-                        : "Certificado vencido"}
+                        : displayCert.estado === "revocado"
+                          ? "Certificado revocado"
+                          : "Certificado vencido"}
                   </div>
                   <div className="text-xs opacity-80 mt-0.5">
-                    Verificado ante el registro STPS
+                    {displayCert.estado === "revocado"
+                      ? "Esta constancia fue anulada por el emisor"
+                      : "Verificado ante el registro STPS"}
                   </div>
                 </div>
                 <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider px-3 py-1.5 rounded-full bg-white/60 border border-current">

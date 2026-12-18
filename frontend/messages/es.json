@@ -347,7 +347,7 @@
     "subtitle": "Ingresa el folio o el CURP para confirmar la validez de un certificado.",
     "placeholder": "Folio o CURP",
     "search": "Buscar",
-    "example": "Formato: PCH-AAAA-XXXXXX",
+    "example": "Formato: PC-XXXX-XXXX-XXXX (código de verificación)",
     "exampleView": "Vista de ejemplo",
     "validTitle": "Certificado válido",
     "validSubtitle": "Verificado ante el registro STPS",
