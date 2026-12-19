@@ -307,4 +307,31 @@ describe('CertificatesService.adminIssue and updateAdmin', () => {
     cert.findOne.mockResolvedValue(null);
     await expect(svc.updateAdmin('bad', {}, adminActor)).rejects.toThrow(NotFoundException);
   });
+
+  // BUG-007(4): a revoked DC-3 is a closed record. Rewriting its folio or
+  // validity after revocation would contradict the audit trail and the
+  // revocation notice already sent to the holder.
+  it('updateAdmin refuses to edit a REVOKED certificate', async () => {
+    const { svc, cert } = make();
+    cert.findOne.mockResolvedValue({
+      id: 'cert-1',
+      code: 'PC-X',
+      revokedAt: new Date('2026-12-16T17:42:42.139Z'),
+    });
+    await expect(
+      svc.updateAdmin('cert-1', { dc3Folio: 'DC3-2024-999' }, adminActor),
+    ).rejects.toThrow(ForbiddenException);
+    expect(cert.save).not.toHaveBeenCalled();
+  });
+
+  it('updateAdmin still allows editing a certificate that is not revoked', async () => {
+    const { svc, cert } = make();
+    cert.findOne.mockResolvedValue({ id: 'cert-1', code: 'PC-X', revokedAt: null });
+    const res: any = await svc.updateAdmin(
+      'cert-1',
+      { expiresAt: new Date('2029-01-01T00:00:00.000Z') },
+      adminActor,
+    );
+    expect(res.expiresAt).toEqual(new Date('2029-01-01T00:00:00.000Z'));
+  });
 });

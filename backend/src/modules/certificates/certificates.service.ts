@@ -319,6 +319,17 @@ export class CertificatesService {
   ): Promise<Certificate> {
     const cert = await this.repo.findOne({ where: { id } });
     if (!cert) throw new NotFoundException('Certificate not found');
+
+    // BUG-007(4): a revoked DC-3 is a closed record. Letting an admin rewrite
+    // its folio or validity date after revocation would alter the very fields
+    // the audit trail and the holder's revocation notice refer to, so the
+    // certificate becomes read-only once revoked. Issue a new one instead.
+    if (cert.revokedAt) {
+      throw new ForbiddenException(
+        'Esta constancia fue revocada y ya no puede modificarse. Emite una nueva constancia si es necesario.',
+      );
+    }
+
     if (input.dc3Folio !== undefined) cert.dc3Folio = input.dc3Folio;
     if (input.expiresAt !== undefined) cert.expiresAt = input.expiresAt;
     const saved = await this.repo.save(cert);
