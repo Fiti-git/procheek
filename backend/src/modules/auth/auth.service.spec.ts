@@ -35,8 +35,9 @@ function make() {
   const blocklist = repo();
   const userRepo = repo();
   const companyRepo = repo();
-  const svc = new AuthService(jwt, usersSvc, config, mail, resets, verifications, refresh, blocklist, userRepo, companyRepo);
-  return { svc, jwt, usersSvc, config, mail, resets, verifications, refresh, blocklist, userRepo, companyRepo };
+  const audit = { record: jest.fn().mockResolvedValue(undefined) } as any;
+  const svc = new AuthService(jwt, usersSvc, config, mail, resets, verifications, refresh, blocklist, userRepo, companyRepo, audit);
+  return { svc, jwt, usersSvc, config, mail, resets, verifications, refresh, blocklist, userRepo, companyRepo, audit };
 }
 
 describe('AuthService', () => {
@@ -178,6 +179,63 @@ describe('AuthService', () => {
     expect(usersSvc.setPassword).toHaveBeenCalled();
     expect(refresh.createQueryBuilder).toHaveBeenCalled();
     expect(blocklist.save).toHaveBeenCalled();
+  });
+
+  // A password change on a compliance system has to leave a trace, and that
+  // trace must never carry the password itself.
+  it('changePassword writes an audit entry and leaks no secret', async () => {
+    const { svc, usersSvc, audit } = make();
+    const hash = await bcrypt.hash('current123', 10);
+    usersSvc.findById.mockResolvedValue({
+      id: 'u-1',
+      email: 'someone@example.com',
+      role: 'principal_admin',
+      passwordHash: hash,
+    });
+    await svc.changePassword('u-1', 'current123', 'newpassword1');
+
+    expect(audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'user.password_change',
+        entityType: 'user',
+        entityId: 'u-1',
+        actorEmail: 'someone@example.com',
+        actorRole: 'principal_admin',
+      }),
+    );
+    const serialized = JSON.stringify(audit.record.mock.calls[0][0]);
+    expect(serialized).not.toContain('newpassword1');
+    expect(serialized).not.toContain('current123');
+    expect(serialized).not.toContain(hash);
+  });
+
+  it('resetPassword writes an audit entry and leaks neither password nor token', async () => {
+    const { svc, usersSvc, resets, userRepo, audit } = make();
+    resets.findOne.mockResolvedValue({
+      userId: 'u-9',
+      tokenHash: 'hashed',
+      usedAt: null,
+      expiresAt: new Date(Date.now() + 60_000),
+    });
+    userRepo.findOne.mockResolvedValue({
+      id: 'u-9',
+      email: 'reset@example.com',
+      role: 'employee',
+    });
+    await svc.resetPassword('raw-reset-token', 'brandnewpass1');
+
+    expect(usersSvc.setPassword).toHaveBeenCalled();
+    expect(audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'user.password_reset',
+        entityId: 'u-9',
+        actorEmail: 'reset@example.com',
+        actorRole: 'employee',
+      }),
+    );
+    const serialized = JSON.stringify(audit.record.mock.calls[0][0]);
+    expect(serialized).not.toContain('brandnewpass1');
+    expect(serialized).not.toContain('raw-reset-token');
   });
 
   it('changePassword rejects wrong current password', async () => {

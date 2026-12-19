@@ -14,6 +14,7 @@ import { TokenBlocklist } from './token-blocklist.entity';
 import { MailService } from '../mail/mail.service';
 import { User } from '../users/user.entity';
 import { Company } from '../companies/company.entity';
+import { AuditService } from '../audit/audit.service';
 
 export interface JwtPayload {
   sub: string;
@@ -38,6 +39,7 @@ export class AuthService {
     @InjectRepository(TokenBlocklist) private readonly blocklist: Repository<TokenBlocklist>,
     @InjectRepository(User) private readonly userRepo: Repository<User>,
     @InjectRepository(Company) private readonly companyRepo: Repository<Company>,
+    private readonly audit: AuditService,
   ) {}
 
   /**
@@ -233,6 +235,20 @@ export class AuthService {
       .where('user_id = :uid AND used_at IS NULL', { uid: record.userId })
       .execute();
 
+    // A password change is a security event on a compliance system, so it
+    // belongs in the audit trail. Never log the password or the reset token —
+    // only that it happened, to whom, and by which route.
+    const subject = await this.userRepo.findOne({ where: { id: record.userId } });
+    await this.audit.record({
+      actorId: record.userId,
+      actorEmail: subject?.email ?? undefined,
+      actorRole: subject?.role ?? undefined,
+      action: 'user.password_reset',
+      entityType: 'user',
+      entityId: record.userId,
+      metadata: { method: 'reset_link' },
+    });
+
     return { ok: true };
   }
 
@@ -427,6 +443,16 @@ export class AuthService {
         // Unique conflict is fine.
       }
     }
+
+    await this.audit.record({
+      actorId: userId,
+      actorEmail: user.email,
+      actorRole: user.role,
+      action: 'user.password_change',
+      entityType: 'user',
+      entityId: userId,
+      metadata: { method: 'self_service', sessionsRevoked: true },
+    });
 
     return {
       ok: true,

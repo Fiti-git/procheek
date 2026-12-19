@@ -333,7 +333,15 @@ export class UsersService {
       console.error('[UsersService] resend-invite email failed:', e?.message ?? e);
     });
 
-    this.auditFor('user.invite_resend', user.id, actor, { email: user.email });
+    // This path replaces the user's password with a fresh temporary one, so the
+    // audit entry has to say so: a reader of the trail must be able to tell that
+    // a credential was reset here, not just that an email went out.
+    this.auditFor('user.invite_resend', user.id, actor, {
+      email: user.email,
+      passwordReset: true,
+      method: 'admin_temp_password',
+      mustChangePassword: true,
+    });
     return { ok: true, sentTo: user.email };
   }
 
