@@ -7,6 +7,7 @@ import { Course } from './course.entity';
 import { BlockCompletion } from '../enrollments/block-completion.entity';
 import { Enrollment } from '../enrollments/enrollment.entity';
 import { ModuleCompletion } from '../enrollments/module-completion.entity';
+import { isInteractiveBlock } from '../../common/interactive-blocks';
 import { GamificationService } from '../gamification/gamification.service';
 import { seedNom002Blocks } from './blocks.seed';
 
@@ -569,13 +570,23 @@ export class BlocksService {
     // If every required block in the module is now complete, mark the whole
     // module complete in the existing module_completions table, which the
     // enrollment progress logic already understands.
+    // Only INTERACTIVE blocks can gate the module (BUG-056). The player never
+    // posts a completion for a passive text/callout/image block, so counting
+    // those here meant a module could never be completed: the lesson bar hit
+    // 100% and "Siguiente" unlocked, but no ModuleCompletion row was written
+    // and the next module was refused with "Completa primero el módulo 1".
     const all = await this.blocks.find({
       where: { moduleId: block.moduleId, required: true },
     });
-    const completed = await this.completions.count({
+    const gating = all.filter((b) => isInteractiveBlock(b.blockType));
+    const gatingIds = new Set(gating.map((b) => b.id));
+    const doneRows = await this.completions.find({
       where: { enrollmentId: enrollment.id, moduleId: block.moduleId },
     });
-    const allDone = all.length > 0 && completed >= all.length;
+    const completed = doneRows.filter((r) => gatingIds.has(r.blockId)).length;
+    // A module whose required blocks are all passive has nothing to answer, so
+    // reading it through is completing it.
+    const allDone = gating.length === 0 ? all.length > 0 : completed >= gating.length;
 
     // Award XP for completing this block.
     const blockReward = await this.gamification.onBlockComplete(userId);

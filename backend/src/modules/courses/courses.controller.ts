@@ -92,7 +92,25 @@ export class CoursesController {
       blockCounts.filter((r) => Number(r.count) > 0).map((r) => r.moduleId),
     );
     const required = candidates.filter((m) => withBlocks.has(m.id));
-    if (required.length === 0) return enr;
+
+    // BUG-057: if NONE of the lesson modules has any authored content, the
+    // course teaches nothing, so passing its exam must not mint a DC-3. We
+    // previously returned success here, which is how FREE-8854 (0 blocks
+    // across all 5 modules) and the empty halves of other courses could issue
+    // a certificate without the learner completing anything.
+    //
+    // Failing closed is the only safe side for a legally meaningful
+    // certificate: a learner blocked by missing content is an inconvenience,
+    // a DC-3 issued for an empty course is a compliance problem for the
+    // employer who relies on it. The message says plainly that this is our
+    // gap, not the learner's.
+    if (required.length === 0) {
+      throw new ForbiddenException(
+        'Este curso aún no tiene contenido de capacitación cargado, por lo que ' +
+          'el examen no puede presentarse todavía. Tu inscripción está guardada. ' +
+          'Contacta a Soporte para que se habilite el contenido.',
+      );
+    }
 
     const completions = await this.moduleCompletions.find({
       where: { enrollmentId: enr.id },

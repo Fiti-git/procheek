@@ -1,6 +1,7 @@
 "use client";
 
 import { use, useCallback, useEffect, useMemo, useState } from "react";
+import { isInteractiveBlock } from "@/lib/interactive-blocks";
 import { useRouter } from "next/navigation";
 import {
   Play,
@@ -97,23 +98,10 @@ export default function LearnPage({
 
   // Required blocks that are interactive must all be done; narration must finish.
   const requiredBlocks = blocks.filter((b) => b.required);
-  const interactiveTypes = new Set([
-    "reveal_card",
-    "hotspot",
-    "question",
-    "ordering",
-    "flashcard_deck",
-    "matching",
-    "scenario",
-    "find_hazards",
-    "sorting",
-    "fill_blank",
-    "label_diagram",
-    "slider",
-    "interactive_video",
-  ]);
+  // Shared with the backend so the lesson bar and the module-completion rule
+  // can never disagree again (BUG-056).
   const requiredInteractive = requiredBlocks.filter((b) =>
-    interactiveTypes.has(b.blockType),
+    isInteractiveBlock(b.blockType),
   );
   const allInteractiveDone = requiredInteractive.every((b) =>
     doneIds.has(b.id),
