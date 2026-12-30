@@ -19,10 +19,32 @@ type TrainerProfile = {
 // Mirrors the backend rule in update-trainer-profile.dto.ts.
 const RFC_REGEX =
   /^([A-ZÑ&]{3,4})\d{2}(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])[A-Z\d]{2}[A-Z\d]$/;
-// The STPS registration is intentionally NOT format-checked: we don't have the
-// authoritative Agente Capacitador Externo format, so guessing a shape would
-// reject valid values. Only its length is bounded (see the backend DTO).
+// The STPS registration is intentionally NOT format-enforced. Research into the
+// Agente Capacitador Externo number (Dec 2026) found that the official DC-3
+// format has no field for it at all -- it asks only for the agent's NAME -- so
+// there is no authoritative spec to validate against. STPS's own SIRCE guide
+// does establish the usual shape (the agent's RFC plus a 4-digit terminacion,
+// e.g. GOML-910814-KU3-0005) but contradicts itself on the suffix, writing both
+// "0005" and "005". Rejecting a valid registration would put a wrong value on a
+// legal constancia, which is far worse than accepting an unusual one -- so the
+// pattern below only drives a SOFT hint and never blocks saving.
 const STPS_MAX_LEN = 64;
+
+/** The common shape: RFC (12-13 chars) + 4 digits, hyphens optional. */
+const STPS_HINT_REGEX = /^[A-ZÑ&]{3,4}\d{6}[A-Z0-9]{3}\d{4}$/;
+
+/** Uppercase and strip spaces/hyphens, so punctuation variants compare equal. */
+function plainStps(raw: string): string {
+  return raw.toUpperCase().replace(/[\s-]/g, "");
+}
+
+/** True when the value is present but does not look like the usual shape.
+ *  Advisory only -- callers must not use this to prevent a save. */
+function stpsLooksUnusual(raw: string): boolean {
+  const v = plainStps(raw.trim());
+  if (!v) return false; // empty is fine: the field is optional
+  return !STPS_HINT_REGEX.test(v);
+}
 
 function TrainerProfilePageInner() {
   const [profile, setProfile] = useState<TrainerProfile | null>(null);
@@ -149,7 +171,7 @@ function TrainerProfilePageInner() {
               <Input
                 value={profile.stpsRegistration || ""}
                 onChange={(e) => set("stpsRegistration", e.target.value)}
-                placeholder="STPS-XXXX-XXXXXX"
+                placeholder="GOML-910814-KU3-0005"
                 maxLength={STPS_MAX_LEN}
                 aria-invalid={!!fieldErrs.stpsRegistration}
                 className={fieldErrs.stpsRegistration ? "border-red-400" : ""}
@@ -157,6 +179,14 @@ function TrainerProfilePageInner() {
               {fieldErrs.stpsRegistration ? (
                 <HelperText className="text-red-600">
                   {fieldErrs.stpsRegistration}
+                </HelperText>
+              ) : stpsLooksUnusual(profile.stpsRegistration || "") ? (
+                // Advisory only. The value saves exactly as typed -- see the
+                // note on STPS_HINT_REGEX for why this never blocks.
+                <HelperText className="text-amber-700">
+                  Normalmente el registro es el RFC del agente seguido de 4
+                  dígitos, p. ej. GOML-910814-KU3-0005. Puedes guardarlo tal
+                  como está; si no coincide, verifícalo en agentes.stps.gob.mx.
                 </HelperText>
               ) : (
                 <HelperText>
