@@ -17,6 +17,7 @@ import {
 import { imageForCourse } from "@/lib/images";
 import { CourseImage } from "@/components/CourseImage";
 import { apiGet, apiPatch, apiPost } from "@/lib/api";
+import { LessonVideo } from "@/components/lesson/LessonVideo";
 import { getAccessToken } from "@/lib/session";
 import { cn } from "@/lib/cn";
 import { useToast } from "@/components/ui/Toast";
@@ -537,18 +538,19 @@ export default function CoursePlayerPage({
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           <div className="lg:col-span-8">
+            {currentModule?.contentType === "video" && currentModule?.contentUrl ? (
+              /* Same player as the lesson page, so watch progress is reported
+                 from both screens instead of nowhere (BUG-050). It brings its
+                 own aspect-video frame and a progress bar underneath, so it is
+                 NOT wrapped in the fixed-height box used for the poster. */
+              <LessonVideo
+                enrollmentId={enrollmentId}
+                moduleId={currentModule.id}
+                src={currentModule.contentUrl}
+                poster={(course as { imageUrl?: string | null }).imageUrl || src}
+              />
+            ) : (
             <div className="relative aspect-video rounded-xl overflow-hidden bg-ink-900">
-              {currentModule?.contentType === "video" && currentModule?.contentUrl ? (
-                <video
-                  key={currentModule.id}
-                  src={currentModule.contentUrl}
-                  controls
-                  playsInline
-                  preload="metadata"
-                  poster={(course as { imageUrl?: string | null }).imageUrl || src}
-                  className="absolute inset-0 w-full h-full object-contain bg-ink-900"
-                />
-              ) : (
                 <button
                   type="button"
                   onClick={() => {
@@ -583,11 +585,11 @@ export default function CoursePlayerPage({
                     </span>
                   )}
                 </button>
-              )}
               <div className="absolute bottom-3 left-3 font-mono text-xs text-white/90 bg-black/40 px-2 py-1 rounded pointer-events-none">
                 Módulo {current} · {fmtDuration(currentModule?.durationMin ?? null)}
               </div>
             </div>
+            )}
 
             <div className="mt-6 bg-white border border-line rounded-xl p-6">
               <p className="field-mono mb-2">

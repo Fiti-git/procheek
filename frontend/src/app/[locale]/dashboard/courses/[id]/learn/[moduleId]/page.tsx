@@ -20,6 +20,7 @@ import { useNarration } from "@/lib/useNarration";
 import { BlockRenderer } from "@/components/lesson/Blocks";
 import { CoachDrawer } from "@/components/lesson/CoachDrawer";
 import { Celebration, type EarnedBadge } from "@/components/lesson/Celebration";
+import { LessonVideo } from "@/components/lesson/LessonVideo";
 import type { StudentBlock, BlocksResponse } from "@/lib/block-types";
 
 interface CompleteResult {
@@ -44,6 +45,12 @@ export default function LearnPage({
   const [error, setError] = useState<string | null>(null);
   const [doneIds, setDoneIds] = useState<Set<string>>(new Set());
   const [celebration, setCelebration] = useState<CompleteResult | null>(null);
+  // A video module has no blocks, so its content lives on the module record.
+  const [videoModule, setVideoModule] = useState<{
+    titleEs: string;
+    contentUrl: string;
+  } | null>(null);
+  const [enrollmentId, setEnrollmentId] = useState<string | null>(null);
   const narration = useNarration();
 
   const load = useCallback(async () => {
@@ -51,15 +58,39 @@ export default function LearnPage({
     try {
       const res = await apiGet<BlocksResponse>(`/modules/${moduleId}/blocks`);
       setBlocks(res.blocks);
+      setEnrollmentId(res.enrollmentId ?? null);
       setDoneIds(
         new Set(res.blocks.filter((b) => b.completed).map((b) => b.id)),
       );
+
+      // No interactive blocks does not mean no content: every real course has a
+      // "Módulo 3 — Contenido técnico" whose content is a video. This page used
+      // to dead-end there with "esta lección aún no tiene contenido
+      // interactivo" while the video sat unplayed.
+      if (res.blocks.length === 0) {
+        try {
+          const mods = await apiGet<
+            Array<{
+              id: string;
+              titleEs: string;
+              contentType?: string | null;
+              contentUrl?: string | null;
+            }>
+          >(`/courses/${courseId}/modules`);
+          const me = mods.find((m) => m.id === moduleId);
+          if (me?.contentType === "video" && me.contentUrl) {
+            setVideoModule({ titleEs: me.titleEs, contentUrl: me.contentUrl });
+          }
+        } catch {
+          /* fall through to the empty state below */
+        }
+      }
     } catch (e) {
       setError((e as Error).message);
     } finally {
       setLoading(false);
     }
-  }, [moduleId]);
+  }, [moduleId, courseId]);
 
   useEffect(() => {
     load();
@@ -166,6 +197,35 @@ export default function LearnPage({
     return (
       <div className="mx-auto max-w-3xl px-4 py-16 text-center text-ink-400">
         Cargando lección…
+      </div>
+    );
+  }
+
+  // A video module: play it and record watch progress, instead of telling the
+  // learner the lesson is empty.
+  if (!error && blocks.length === 0 && videoModule) {
+    return (
+      <div className="mx-auto max-w-4xl px-4 py-8 space-y-6">
+        <button
+          onClick={() => router.push(`/dashboard/courses/${courseId}`)}
+          className="inline-flex items-center gap-1 text-sm text-ink-500 hover:text-ink-800"
+        >
+          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+          Volver al curso
+        </button>
+        <h1 className="font-display text-2xl md:text-3xl font-semibold text-ink-900 tracking-tight">
+          {videoModule.titleEs}
+        </h1>
+        <LessonVideo
+          enrollmentId={enrollmentId}
+          moduleId={moduleId}
+          src={videoModule.contentUrl}
+          onComplete={() => void load()}
+        />
+        <p className="text-sm text-ink-500">
+          Tu avance se guarda solo. El módulo se marca como completado cuando
+          ves el video casi por completo.
+        </p>
       </div>
     );
   }
