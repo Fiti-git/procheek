@@ -205,8 +205,15 @@ describe('EnrollmentsService', () => {
     enroll.findOne.mockResolvedValue({ id: 'e-1', userId: 'u-1', courseId: 'c-1', progressPct: 0 });
     modules.findOne.mockResolvedValue({ id: 'm-1', courseId: 'c-1' });
     completions.findOne.mockResolvedValue(null);
-    modules.find.mockResolvedValue([{ id: 'm-1' }, { id: 'm-2' }]);
-    completions.count.mockResolvedValue(1);
+    // 3 modules: m-1 and m-2 are lessons, m-3 is the final exam. Progress is
+    // measured over the lessons only, so completing m-1 is 1 of 2 = 50%
+    // (BUG-018/BUG-033: this used to divide by all 3 and report 33%).
+    modules.find.mockResolvedValue([
+      { id: 'm-1', position: 1 },
+      { id: 'm-2', position: 2 },
+      { id: 'm-3', position: 3 },
+    ]);
+    completions.find.mockResolvedValue([{ moduleId: 'm-1' }]);
     const res = await svc.completeModule('e-1', 'm-1', actor);
     expect(res.modulesCompleted).toBe(1);
     expect(res.totalModules).toBe(2);
@@ -415,8 +422,12 @@ describe('EnrollmentsService', () => {
     modules.findOne.mockResolvedValue({ id: 'm-1', courseId: 'c-1' });
     watches.findOne.mockResolvedValue(null);
     completions.findOne.mockResolvedValue(null);
-    modules.find.mockResolvedValue([{ id: 'm-1' }, { id: 'm-2' }]);
-    completions.count.mockResolvedValue(1);
+    modules.find.mockResolvedValue([
+      { id: 'm-1', position: 1 },
+      { id: 'm-2', position: 2 },
+      { id: 'm-3', position: 3 },
+    ]);
+    completions.find.mockResolvedValue([{ moduleId: 'm-1' }]);
     const res = await svc.reportVideoWatch(
       'e-1', 'm-1', { positionSec: 95, durationSec: 100 } as any, actor,
     );

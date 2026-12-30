@@ -175,7 +175,10 @@ export function ResumeBanner() {
             moduleId: resumeModule.id,
             moduleTitle: resumeModule.titleEs,
             position: resumeModule.position,
-            total: sorted.length,
+            // Count the lessons, not every module: the last module is the
+            // final exam, and reporting it here made the banner say "Module 1
+            // of 5" beside a course card saying "of 4" (BUG-033/BUG-018).
+            total: Math.max(0, sorted.length - 1),
           });
           setLoading(false);
         }

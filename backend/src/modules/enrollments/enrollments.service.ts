@@ -15,6 +15,10 @@ import { ModuleBlock } from '../courses/module-block.entity';
 import { BlockCompletion } from './block-completion.entity';
 import { CertificatesService } from '../certificates/certificates.service';
 import { latestEnrollmentPerCourse } from '../../common/latest-enrollments';
+import {
+  lessonModulesOf,
+  contentProgressPct,
+} from '../../common/course-progress';
 
 export interface RequestUser {
   userId: string;
@@ -127,10 +131,18 @@ export class EnrollmentsService {
         await this.completions.save(this.completions.create({ enrollmentId, moduleId }));
         autoCompleted = true;
 
-        const allModules = await this.modules.find({ where: { courseId: enr.courseId } });
-        const done = await this.completions.count({ where: { enrollmentId } });
-        const totalModules = allModules.length;
-        const pct = totalModules > 0 ? Math.round((done / totalModules) * 100) : 100;
+        // Count CONTENT only: the final exam is not a lesson, and dividing by
+        // every module wrote an 80% that contradicted the 100% the read path
+        // reported for the same learner (BUG-018/BUG-033).
+        const allModules = await this.modules.find({
+          where: { courseId: enr.courseId },
+          order: { position: 'ASC' },
+        });
+        const lessonIds = new Set(lessonModulesOf(allModules).map((m) => m.id));
+        const completionRows = await this.completions.find({ where: { enrollmentId } });
+        const done = completionRows.filter((c) => lessonIds.has(c.moduleId)).length;
+        const totalModules = lessonIds.size;
+        const pct = contentProgressPct(done, totalModules);
         if (pct > enr.progressPct) {
           enr.progressPct = Math.min(99, pct);
           await this.repo.save(enr);
@@ -198,10 +210,17 @@ export class EnrollmentsService {
       await this.completions.save(this.completions.create({ enrollmentId, moduleId }));
     }
 
-    const allModules = await this.modules.find({ where: { courseId: enr.courseId } });
-    const done = await this.completions.count({ where: { enrollmentId } });
-    const totalModules = allModules.length;
-    const pctFromModules = totalModules > 0 ? Math.round((done / totalModules) * 100) : 100;
+    // Same content-only denominator as /enrollments/me and the auto-complete
+    // path above; these three disagreed before (BUG-018/BUG-033).
+    const allModules = await this.modules.find({
+      where: { courseId: enr.courseId },
+      order: { position: 'ASC' },
+    });
+    const lessonIds = new Set(lessonModulesOf(allModules).map((m) => m.id));
+    const completionRows = await this.completions.find({ where: { enrollmentId } });
+    const done = completionRows.filter((c) => lessonIds.has(c.moduleId)).length;
+    const totalModules = lessonIds.size;
+    const pctFromModules = contentProgressPct(done, totalModules);
 
     // Only bump; never regress. Never auto-complete the enrollment here — quiz gates that.
     if (pctFromModules > enr.progressPct) {
@@ -306,7 +325,7 @@ export class EnrollmentsService {
       // `slice(0, -1)` drops the exam, matching certificateProgress exactly —
       // including the degenerate case of a course with a single module, which
       // then has no content modules and so reports 0 of 0.
-      const lessonModules = allModules.slice(0, Math.max(0, allModules.length - 1));
+      const lessonModules = lessonModulesOf(allModules);
       const lessonModuleIds = new Set(lessonModules.map((m) => m.id));
       const totalModules = lessonModules.length;
 
