@@ -90,7 +90,8 @@ function overduePill() {
 type FormState = {
   title: string;
   scheduledAt: string;
-  attendeeCount: number;
+  /** Kept as a string so an empty field stays empty instead of showing a 0. */
+  attendeeCount: string;
   location: string;
   durationHours: number;
   courseId: string;
@@ -99,10 +100,17 @@ type FormState = {
   capacitadorId: string;
 };
 
+/**
+ * Keeps the count as text so the field can be blank. Holding it as a number
+ * forced a literal "0" into the input, which made typed digits append to that
+ * leading zero ("012" instead of "12").
+ */
+const sanitizeCount = (v: string) => v.replace(/[^\d]/g, "");
+
 const EMPTY_FORM: FormState = {
   title: "",
   scheduledAt: "",
-  attendeeCount: 0,
+  attendeeCount: "",
   location: "",
   durationHours: 4,
   courseId: "",
@@ -210,7 +218,7 @@ function SessionsPageInner() {
       const payload: Record<string, unknown> = {
         title: form.title.trim(),
         scheduledAt: new Date(form.scheduledAt).toISOString(),
-        attendeeCount: form.attendeeCount || 0,
+        attendeeCount: Number(form.attendeeCount) || 0,
         location: form.location.trim() || undefined,
         durationHours: form.durationHours || undefined,
         notes: form.notes.trim() || undefined,
@@ -239,7 +247,8 @@ function SessionsPageInner() {
     setEditForm({
       title: s.title,
       scheduledAt: s.scheduledAt ? toDatetimeLocal(s.scheduledAt) : "",
-      attendeeCount: Number(s.attendeeCount) || 0,
+      attendeeCount:
+        s.attendeeCount == null ? "" : String(Number(s.attendeeCount) || 0),
       location: s.location || "",
       durationHours: Number(s.durationHours) || 4,
       courseId: s.courseId || "",
@@ -258,7 +267,7 @@ function SessionsPageInner() {
         scheduledAt: editForm.scheduledAt
           ? new Date(editForm.scheduledAt).toISOString()
           : undefined,
-        attendeeCount: editForm.attendeeCount,
+        attendeeCount: Number(editForm.attendeeCount) || 0,
         location: editForm.location.trim() || undefined,
         durationHours: editForm.durationHours,
         notes: editForm.notes.trim() || undefined,
@@ -501,15 +510,16 @@ function SessionsPageInner() {
             <div>
               <Label>Asistentes</Label>
               <Input
-                type="number"
-                min="0"
+                type="text"
+                inputMode="numeric"
                 value={form.attendeeCount}
                 onChange={(e) =>
                   setForm({
                     ...form,
-                    attendeeCount: Number(e.target.value) || 0,
+                    attendeeCount: sanitizeCount(e.target.value),
                   })
                 }
+                placeholder="0"
               />
             </div>
           </div>
@@ -610,15 +620,16 @@ function SessionsPageInner() {
               <div>
                 <Label>Asistentes</Label>
                 <Input
-                  type="number"
-                  min="0"
+                  type="text"
+                  inputMode="numeric"
                   value={editForm.attendeeCount}
                   onChange={(e) =>
                     setEditForm({
                       ...editForm,
-                      attendeeCount: Number(e.target.value) || 0,
+                      attendeeCount: sanitizeCount(e.target.value),
                     })
                   }
+                  placeholder="0"
                 />
               </div>
             </div>

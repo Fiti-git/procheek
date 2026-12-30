@@ -2,6 +2,10 @@ import { Injectable } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
 import { Role } from '../../common/roles';
+import {
+  REVOKED_CERTIFICATE_SQL,
+  VALID_CERTIFICATE_SQL,
+} from '../../common/report-format';
 
 export interface RequestUser {
   userId: string;
@@ -14,7 +18,10 @@ export interface OverviewStats {
   courses: number;
   enrollments: number;
   completions: number;
+  /** Valid certificates only — revoked ones are excluded (BUG-052). */
   certificates: number;
+  /** Certificates that were revoked, reported separately rather than netted in. */
+  revokedCertificates: number;
   revenueMxn: number;
   passRate: number | null;   // % of quiz attempts that passed
   avgWatchPct: number | null;
@@ -41,7 +48,10 @@ export interface LearnerStats {
   companyName: string | null;
   enrollments: number;
   completions: number;
+  /** Certificates that are still valid — revoked ones are excluded (BUG-052). */
   certificates: number;
+  /** Certificates this learner had revoked. Reported separately, never netted in. */
+  revokedCertificates: number;
   totalWatchSec: number;
   lastActivityAt: string | null;
 }
@@ -97,11 +107,18 @@ export class AnalyticsService {
       params,
     );
     // "Certificados emitidos" excludes revoked ones — a revoked certificate is
-    // no longer valid evidence of compliance.
+    // no longer valid evidence of compliance. Shared with every export so the
+    // dashboard, the CSVs and the PDF cannot disagree (BUG-052).
     const [{ certificates }] = await this.ds.query(
       `SELECT COUNT(*)::int AS certificates
          FROM certificates
-        ${userScope}${userScope ? ' AND ' : 'WHERE '}revoked_at IS NULL`,
+        ${userScope}${userScope ? ' AND ' : 'WHERE '}${VALID_CERTIFICATE_SQL()}`,
+      params,
+    );
+    const [{ revoked_certificates: revokedCertificates }] = await this.ds.query(
+      `SELECT COUNT(*)::int AS revoked_certificates
+         FROM certificates
+        ${userScope}${userScope ? ' AND ' : 'WHERE '}${REVOKED_CERTIFICATE_SQL()}`,
       params,
     );
     const [{ revenue }] = await this.ds.query(
@@ -143,6 +160,7 @@ export class AnalyticsService {
       enrollments,
       completions,
       certificates,
+      revokedCertificates,
       revenueMxn: revenue,
       passRate,
       avgWatchPct,
@@ -316,7 +334,13 @@ export class AnalyticsService {
          co.legal_name AS company_name,
          (SELECT COUNT(*)::int FROM enrollments WHERE user_id = u.id) AS enrollments,
          (SELECT COUNT(*)::int FROM enrollments WHERE user_id = u.id AND status = 'completed') AS completions,
-         (SELECT COUNT(*)::int FROM certificates WHERE user_id = u.id) AS certificates,
+         -- Valid certificates only. This used to count every row, so a learner
+         -- whose certificate had been revoked still showed it here while the
+         -- dashboard did not (BUG-052).
+         (SELECT COUNT(*)::int FROM certificates
+           WHERE user_id = u.id AND ${VALID_CERTIFICATE_SQL()}) AS certificates,
+         (SELECT COUNT(*)::int FROM certificates
+           WHERE user_id = u.id AND ${REVOKED_CERTIFICATE_SQL()}) AS revoked_certificates,
          COALESCE((
            SELECT SUM(vw.max_position_sec)::int
              FROM video_watch vw
@@ -347,6 +371,7 @@ export class AnalyticsService {
       enrollments: r.enrollments,
       completions: r.completions,
       certificates: r.certificates,
+      revokedCertificates: r.revoked_certificates ?? 0,
       totalWatchSec: r.total_watch_sec ?? 0,
       lastActivityAt: r.last_activity_at,
     }));

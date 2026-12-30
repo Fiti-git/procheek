@@ -15,6 +15,7 @@ import {
   type CurrentUser,
 } from "@/lib/api";
 import { useToast } from "@/components/ui/Toast";
+import { storeTokens } from "@/lib/session";
 
 const methods = [
   { key: "visa", label: "Visa", icon: CreditCard },
@@ -143,7 +144,12 @@ export default function CheckoutPage() {
           // New session on this browser — drop any course-scoped progress a
           // previous user left behind (BUG-031).
           purgeLegacyProgressKeys();
-          window.localStorage.setItem("procheck_token", s.accessToken);
+          // Keep the refresh token too: without it a guest buyer's session
+          // still died after 15 minutes (BUG-059).
+          storeTokens({
+            accessToken: s.accessToken,
+            refreshToken: s.refreshToken,
+          });
           window.localStorage.setItem("procheck_user", JSON.stringify(u));
         }
       } else {

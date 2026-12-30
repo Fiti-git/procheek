@@ -2,6 +2,33 @@
 // Replaces the deleted mock-data file `src/lib/courses.ts`.
 // All data flows from the backend; nothing in this module fabricates courses.
 
+/**
+ * Course difficulty levels.
+ *
+ * `intermedio` is NOT a legacy typo — NOM-009, NOM-033 and NOM-161 are stored
+ * with it in production. The frontend previously typed `tier` as only
+ * basico|complementario, so the admin edit form's <select> could not represent
+ * it and silently coerced it to another value on save (BUG-058). Keep all
+ * three here so a stored level round-trips unchanged.
+ */
+export type CourseTier = "basico" | "intermedio" | "complementario";
+
+export const courseTiers: { key: CourseTier; label: string }[] = [
+  { key: "basico", label: "B\u00e1sico" },
+  { key: "intermedio", label: "Intermedio" },
+  { key: "complementario", label: "Complementario" },
+];
+
+/** Map any stored spelling onto a canonical tier, preserving `intermedio`. */
+export function normalizeTier(raw: unknown): CourseTier {
+  const v = String(raw ?? "").trim().toLowerCase()
+    .normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  if (v.startsWith("complement")) return "complementario";
+  if (v.startsWith("intermedi")) return "intermedio";
+  if (v.startsWith("basic")) return "basico";
+  return "basico";
+}
+
 export type Industry =
   | "quimica"
   | "metalmecanica"
@@ -17,7 +44,7 @@ export type Course = {
   price: number;
   image: string;
   industry: Industry;
-  tier: "basico" | "complementario";
+  tier: CourseTier;
   description?: string;
   imageUrl?: string;
   isActive?: boolean;
@@ -53,7 +80,7 @@ export function normalizeCourse(row: ApiCourse): Course {
   const hours = Number(row.hours ?? row.durationHours ?? 0) || 0;
   const price = Number(row.price ?? row.priceMxn ?? 0) || 0;
   const industry = (row.industry || "general") as Industry;
-  const tier = (row.tier || "basico") as "basico" | "complementario";
+  const tier = normalizeTier(row.tier);
   const image = row.imageUrl || `/images/courses/${code}.jpg`;
   return {
     id: row.id,

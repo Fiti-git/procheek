@@ -26,6 +26,22 @@ export interface JwtPayload {
 const ACCESS_TOKEN_TTL_SECONDS = 15 * 60; // 15 minutes
 const REFRESH_TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
 
+/**
+ * Grace period for a refresh token that was just rotated away.
+ *
+ * Refresh tokens rotate on every use, which means two browser tabs that renew
+ * at the same moment both present the same token: the first rotates it, the
+ * second arrives a few hundred milliseconds later holding a token that is now
+ * revoked. Rejecting the second would log an active user out — the very bug
+ * (BUG-059) that silent renewal exists to prevent.
+ *
+ * Within this window a rotated token is accepted once more and answered with
+ * the replacement that superseded it, so the racing tab converges on the same
+ * live session instead of being signed out. Outside the window a revoked token
+ * is still refused, which keeps replay of a leaked old token useless.
+ */
+const REFRESH_REUSE_GRACE_MS = 30 * 1000; // 30 seconds
+
 @Injectable()
 export class AuthService {
   constructor(
@@ -349,17 +365,33 @@ export class AuthService {
     if (!refreshToken) throw new UnauthorizedException('Tu sesión expiró. Vuelve a iniciar sesión.');
     const tokenHash = this.hashToken(refreshToken);
     const record = await this.refresh.findOne({ where: { tokenHash } });
-    if (!record || record.revokedAt || record.expiresAt < new Date()) {
+    if (!record || record.expiresAt < new Date()) {
       throw new UnauthorizedException('Tu sesión expiró. Vuelve a iniciar sesión.');
+    }
+    if (record.revokedAt) {
+      // Only a token rotated moments ago by a parallel renewal is tolerated,
+      // and only while its replacement is still the live one. A token revoked
+      // by logout or a password change has no replacement, so it falls through
+      // to the rejection below and the session ends as it should.
+      const rotatedRecently =
+        !!record.replacedById &&
+        Date.now() - record.revokedAt.getTime() <= REFRESH_REUSE_GRACE_MS;
+      if (!rotatedRecently) {
+        throw new UnauthorizedException('Tu sesión expiró. Vuelve a iniciar sesión.');
+      }
     }
     const user = await this.users.findById(record.userId);
     if (!user || !user.isActive) throw new UnauthorizedException('Tu sesión expiró. Vuelve a iniciar sesión.');
 
-    // Rotate.
+    // Rotate. A token already revoked inside the grace window keeps its
+    // original revokedAt, so repeated reuse cannot keep sliding the window
+    // forward and keep a stale token alive indefinitely.
     const { token: newRefresh, row: newRow } = await this.issueRefreshToken(user.id, meta);
-    record.revokedAt = new Date();
-    record.replacedById = newRow.id;
-    await this.refresh.save(record);
+    if (!record.revokedAt) {
+      record.revokedAt = new Date();
+      record.replacedById = newRow.id;
+      await this.refresh.save(record);
+    }
 
     const { token: accessToken } = this.signAccessToken({ id: user.id, email: user.email, role: user.role });
 

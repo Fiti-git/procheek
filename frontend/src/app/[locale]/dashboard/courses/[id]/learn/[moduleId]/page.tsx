@@ -12,6 +12,7 @@ import {
   Check,
   ArrowLeft,
   Volume2,
+  Loader2,
 } from "lucide-react";
 import { apiGet, apiPost } from "@/lib/api";
 import { cn } from "@/lib/cn";
@@ -200,13 +201,26 @@ export default function LearnPage({
       {/* Narration bar */}
       <div className="sticky top-0 z-20 -mx-4 mb-6 border-b border-ink-100 bg-white/90 px-4 py-3 backdrop-blur">
         <div className="flex items-center gap-3">
-          {!narration.speaking ? (
+          {narration.preparing ? (
+            /*
+             * BUG-055: the button used to flip straight to "Pausar" because
+             * `speaking` was set optimistically on click. While the audio is
+             * still being prepared we say so instead of claiming it plays.
+             */
+            <button
+              disabled
+              className="flex items-center gap-2 rounded-full bg-brand-600/70 px-4 py-2 text-sm font-medium text-white"
+            >
+              <Loader2 className="h-4 w-4 animate-spin" /> Preparando audio…
+            </button>
+          ) : !narration.speaking ? (
             <button
               onClick={() => narration.speak(fullNarration)}
               className="flex items-center gap-2 rounded-full bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700"
               disabled={!narration.supported}
             >
-              <Play className="h-4 w-4" /> Escuchar
+              <Play className="h-4 w-4" />{" "}
+              {narration.failed ? "Reintentar audio" : "Escuchar"}
             </button>
           ) : narration.paused ? (
             <button
@@ -258,9 +272,15 @@ export default function LearnPage({
             normalmente.
           </p>
         ) : narration.failed ? (
-          <p className="mt-1 text-xs text-amber-600">
-            <Volume2 className="inline h-3 w-3" /> No pudimos reproducir la
-            narración. Puedes leer la lección y continuar normalmente.
+          <p
+            className="mt-1 flex items-start gap-1 text-xs text-amber-700"
+            role="status"
+          >
+            <Volume2 className="mt-0.5 h-3 w-3 shrink-0" />
+            <span>
+              La narración no está disponible en este momento. Puedes leer la
+              lección y completarla normalmente; tu avance no se ve afectado.
+            </span>
           </p>
         ) : null}
       </div>

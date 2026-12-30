@@ -4,6 +4,7 @@ import * as React from "react";
 import { Download, ExternalLink, FileText } from "lucide-react";
 import { useToast } from "@/components/ui/Toast";
 import { apiGet } from "@/lib/api";
+import { getFreshAccessToken } from "@/lib/api";
 import { cn } from "@/lib/cn";
 
 type CfdiStatus = "PENDING" | "STAMPED" | "CANCELED";
@@ -100,10 +101,8 @@ export function InvoiceHistory() {
   const download = async (inv: Invoice) => {
     setDownloadingId(inv.id);
     try {
-      const token =
-        typeof window !== "undefined"
-          ? window.localStorage.getItem("procheck_token")
-          : null;
+      // Renew first when the access token is near expiry (BUG-059).
+      const token = await getFreshAccessToken();
       const res = await fetch(
         `${API_URL}/payments/invoices/${inv.id}/pdf`,
         {

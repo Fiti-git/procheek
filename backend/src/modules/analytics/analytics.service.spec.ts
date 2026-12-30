@@ -17,6 +17,7 @@ describe('AnalyticsService.overview', () => {
       [{ enrollments: 100 }],
       [{ completions: 60 }],
       [{ certificates: 55 }],
+      [{ revoked_certificates: 0 }],
       [{ revenue: 12345.67 }],
       [{ total: 20, passed: 15 }],
       [{ avg_pct: 78.4 }],
@@ -39,6 +40,7 @@ describe('AnalyticsService.overview', () => {
       [{ enrollments: 0 }],
       [{ completions: 0 }],
       [{ certificates: 0 }],
+      [{ revoked_certificates: 0 }],
       [{ revenue: 0 }],
       [{ total: 0, passed: 0 }],
       [{ avg_pct: null }],
@@ -57,6 +59,7 @@ describe('AnalyticsService.overview', () => {
       [{ enrollments: 3 }],
       [{ completions: 1 }],
       [{ certificates: 1 }],
+      [{ revoked_certificates: 0 }],
       [{ revenue: 100 }],
       [{ total: 4, passed: 2 }],
       [{ avg_pct: 50 }],
@@ -76,6 +79,7 @@ describe('AnalyticsService.overview query shape', () => {
       [{ enrollments: 1 }],
       [{ completions: 1 }],
       [{ certificates: 7 }],
+      [{ revoked_certificates: 0 }],
       [{ revenue: 0 }],
       [{ total: 0, passed: 0 }],
       [{ avg_pct: null }],
@@ -243,5 +247,54 @@ describe('AnalyticsService.learners', () => {
     const svc = new AnalyticsService(ds);
     const res = await svc.learners(client);
     expect(res).toEqual([]);
+  });
+});
+
+describe('AnalyticsService certificate counting (BUG-052)', () => {
+  it('learners count only valid certificates and report revoked ones apart', async () => {
+    const ds = makeDs([
+      [
+        {
+          user_id: 'u-1',
+          email: 'e@x.com',
+          full_name: 'Principal Admin',
+          company_id: null,
+          company_name: null,
+          enrollments: 2,
+          completions: 2,
+          certificates: 1,
+          revoked_certificates: 1,
+          total_watch_sec: 0,
+          last_activity_at: null,
+        },
+      ],
+    ]);
+    const svc = new AnalyticsService(ds);
+    const res = await svc.learners(admin);
+    expect(res[0].certificates).toBe(1);
+    expect(res[0].revokedCertificates).toBe(1);
+    // The revoked ones must be filtered in SQL, not netted out afterwards.
+    const sql: string = ds.query.mock.calls[0][0];
+    expect(sql).toMatch(/certificates\s*\n?\s*WHERE user_id = u\.id AND revoked_at IS NULL/);
+    expect(sql).toMatch(/revoked_at IS NOT NULL\) AS revoked_certificates/);
+  });
+
+  it('overview reports valid and revoked certificates separately', async () => {
+    const ds = makeDs([
+      [{ users: 1 }],
+      [{ courses: 1 }],
+      [{ enrollments: 9 }],
+      [{ completions: 9 }],
+      [{ certificates: 7 }],
+      [{ revoked_certificates: 2 }],
+      [{ revenue: 0 }],
+      [{ total: 0, passed: 0 }],
+      [{ avg_pct: null }],
+    ]);
+    const svc = new AnalyticsService(ds);
+    const res = await svc.overview(admin);
+    // 9 rows in the table, 2 revoked: the dashboard figure is 7, never 9.
+    expect(res.certificates).toBe(7);
+    expect(res.revokedCertificates).toBe(2);
   });
 });

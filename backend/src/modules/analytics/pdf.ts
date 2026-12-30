@@ -1,5 +1,6 @@
 import PDFDocument from 'pdfkit';
 import type { CourseStats, LearnerStats, OverviewStats } from './analytics.service';
+import { formatMxDateTimeLong } from '../../common/report-format';
 
 const fmtMxn = (n: number) =>
   n.toLocaleString('es-MX', { style: 'currency', currency: 'MXN', maximumFractionDigits: 0 });
@@ -17,6 +18,12 @@ export interface AnalyticsPdfData {
   courses: CourseStats[];
   learners: LearnerStats[];
   scopeLabel: string;
+  /**
+   * Whether any video watch-time was recorded. When nothing was, the video
+   * card and the video columns are left out rather than printed as a dash or
+   * a column of zeros (BUG-050).
+   */
+  showWatch?: boolean;
 }
 
 export function renderAnalyticsPdf(data: AnalyticsPdfData): NodeJS.ReadableStream {
@@ -25,20 +32,30 @@ export function renderAnalyticsPdf(data: AnalyticsPdfData): NodeJS.ReadableStrea
   doc.fillColor('#1e3a8a').fontSize(20).font('Helvetica-Bold').text('PROCHECK — Reporte', 40, 40);
   doc.fillColor('#64748b').fontSize(9).font('Helvetica')
      .text(data.scopeLabel, 40, 66);
-  doc.text(new Date().toLocaleString('es-MX', { dateStyle: 'long', timeStyle: 'short' }), 40, 78);
+  // Mexico City time, the same clock the client reads. This printed the
+  // server's UTC time, six hours ahead of the real generation time (BUG-053).
+  doc.text(formatMxDateTimeLong(new Date()), 40, 78);
 
   // Overview cards.
   let y = 110;
   doc.fillColor('#0f172a').fontSize(11).font('Helvetica-Bold').text('Resumen', 40, y);
   y += 18;
-  const cards = [
+  const cards: Array<[string, string]> = [
     ['Ingresos',              fmtMxn(data.overview.revenueMxn)],
     ['Inscripciones',         String(data.overview.enrollments)],
     ['Completados',           String(data.overview.completions)],
-    ['Certificados',          String(data.overview.certificates)],
-    ['Tasa de aprobación',    data.overview.passRate != null ? `${data.overview.passRate}%` : '—'],
-    ['Video visto (prom.)',   data.overview.avgWatchPct != null ? `${data.overview.avgWatchPct}%` : '—'],
+    // Valid certificates only, matching the Reports screen (BUG-052).
+    ['Certificados vigentes', String(data.overview.certificates)],
   ];
+  if (data.overview.revokedCertificates > 0) {
+    cards.push(['Certificados revocados', String(data.overview.revokedCertificates)]);
+  }
+  if (data.overview.passRate != null) {
+    cards.push(['Tasa de aprobación', `${data.overview.passRate}%`]);
+  }
+  if (data.showWatch && data.overview.avgWatchPct != null) {
+    cards.push(['Video visto (prom.)', `${data.overview.avgWatchPct}%`]);
+  }
   const cardW = 165, cardH = 44, gap = 8;
   cards.forEach(([label, value], i) => {
     const col = i % 3, row = Math.floor(i / 3);
@@ -53,13 +70,15 @@ export function renderAnalyticsPdf(data: AnalyticsPdfData): NodeJS.ReadableStrea
   // Courses table.
   doc.fillColor('#0f172a').fontSize(11).font('Helvetica-Bold').text('Por curso', 40, y);
   y += 16;
-  const courseCols = [
+  const courseCols: Col[] = [
     { k: 'title',           label: 'Curso',                 w: 220 },
     { k: 'enrollments',     label: 'Inscritos',             w: 60, align: 'right' as const },
     { k: 'completionRate',  label: '% completado',          w: 90, align: 'right' as const },
     { k: 'avgQuizScore',    label: 'Quiz prom.',            w: 70, align: 'right' as const },
-    { k: 'avgWatchPct',     label: 'Video prom.',           w: 70, align: 'right' as const },
   ];
+  if (data.showWatch) {
+    courseCols.push({ k: 'avgWatchPct', label: 'Video prom.', w: 70, align: 'right' });
+  }
   drawTableHeader(doc, 40, y, courseCols);
   y += 18;
   for (const c of data.courses) {
@@ -80,14 +99,19 @@ export function renderAnalyticsPdf(data: AnalyticsPdfData): NodeJS.ReadableStrea
   // Learners table.
   doc.fillColor('#0f172a').fontSize(11).font('Helvetica-Bold').text('Por aprendiz', 40, y);
   y += 16;
-  const learnerCols = [
+  const learnerCols: Col[] = [
     { k: 'fullName',      label: 'Aprendiz',        w: 180 },
     { k: 'email',         label: 'Correo',          w: 170 },
     { k: 'enrollments',   label: 'Insc.',           w: 45, align: 'right' as const },
     { k: 'completions',   label: 'Comp.',           w: 50, align: 'right' as const },
-    { k: 'certificates',  label: 'Cert.',           w: 45, align: 'right' as const },
-    { k: 'totalWatchSec', label: 'Visto',           w: 60, align: 'right' as const },
+    { k: 'certificates',  label: 'Cert. vigentes',  w: 70, align: 'right' as const },
   ];
+  if (data.learners.some((l) => (l.revokedCertificates ?? 0) > 0)) {
+    learnerCols.push({ k: 'revokedCertificates', label: 'Cert. revocados', w: 75, align: 'right' });
+  }
+  if (data.showWatch) {
+    learnerCols.push({ k: 'totalWatchSec', label: 'Visto', w: 60, align: 'right' });
+  }
   drawTableHeader(doc, 40, y, learnerCols);
   y += 18;
   for (const l of data.learners.slice(0, 100)) {
@@ -98,6 +122,7 @@ export function renderAnalyticsPdf(data: AnalyticsPdfData): NodeJS.ReadableStrea
       enrollments: l.enrollments,
       completions: l.completions,
       certificates: l.certificates,
+      revokedCertificates: l.revokedCertificates ?? 0,
       totalWatchSec: fmtWatch(l.totalWatchSec),
     });
     y += 18;

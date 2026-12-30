@@ -7,6 +7,16 @@ import { AiUsageService } from '../ai-policy/ai-usage.service';
 const DEFAULT_VOICE_ID = 'EXAVITQu4vr4xnSDxMaL';
 const MODEL_ID = 'eleven_multilingual_v2';
 
+/**
+ * Provider statuses that mean "this key will never work" (missing, invalid,
+ * revoked, out of quota, forbidden voice). These are configuration problems
+ * for an administrator to fix, never something a learner can retry, so the
+ * narrate endpoint reports them as "no natural voice" instead of an error.
+ */
+function isConfigurationFailure(status: number): boolean {
+  return status === 401 || status === 403 || status === 422 || status === 429;
+}
+
 @Injectable()
 export class TtsService {
   private readonly logger = new Logger(TtsService.name);
@@ -59,6 +69,18 @@ export class TtsService {
     if (!res.ok) {
       const detail = await res.text().catch(() => '');
       this.logger.error(`ElevenLabs TTS failed (${res.status}): ${detail}`);
+      // A rejected/exhausted key is a CONFIGURATION problem, not a transient
+      // outage: retrying never helps, so treat it exactly like "no provider
+      // configured" and let the caller fall back to the browser voice
+      // silently. Only genuinely transient provider faults are surfaced as
+      // errors so the learner is told audio is unavailable right now.
+      if (isConfigurationFailure(res.status)) {
+        this.logger.warn(
+          `ElevenLabs key rejected (${res.status}) — natural voice disabled; ` +
+            'check the ElevenLabs API key in admin integrations.',
+        );
+        return null;
+      }
       throw new Error(`TTS provider error (${res.status})`);
     }
 

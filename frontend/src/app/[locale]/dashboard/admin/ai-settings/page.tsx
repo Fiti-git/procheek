@@ -6,6 +6,7 @@ import {
   Sparkles,
   ShieldCheck,
   Save,
+  Check,
   Loader2,
   Activity,
   Ban,
@@ -83,14 +84,21 @@ function Toggle({
   onChange,
   label,
   hint,
+  disabled,
 }: {
   checked: boolean;
   onChange: (v: boolean) => void;
   label: string;
   hint: string;
+  disabled?: boolean;
 }) {
   return (
-    <label className="flex cursor-pointer items-start justify-between gap-4 py-3">
+    <label
+      className={cn(
+        "flex items-start justify-between gap-4 py-3",
+        disabled ? "cursor-wait opacity-60" : "cursor-pointer",
+      )}
+    >
       <div>
         <div className="text-sm font-medium text-ink-900">{label}</div>
         <div className="text-xs text-ink-500">{hint}</div>
@@ -99,9 +107,11 @@ function Toggle({
         type="button"
         role="switch"
         aria-checked={checked}
+        aria-label={label}
+        disabled={disabled}
         onClick={() => onChange(!checked)}
         className={cn(
-          "relative h-6 w-11 shrink-0 rounded-full transition-colors",
+          "relative h-6 w-11 shrink-0 rounded-full transition-colors disabled:cursor-wait",
           checked ? "bg-brand-600" : "bg-ink-200",
         )}
       >
@@ -122,6 +132,11 @@ function AiSettingsInner() {
   const [usage, setUsage] = useState<UsageResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  // True while a switch or limit is being written. Switches save on change.
+  const [autoSaving, setAutoSaving] = useState(false);
+  // The policy as last confirmed by the server. Used to tell a real change
+  // from a no-op and to warn when the rules text has edits still to save.
+  const [savedPolicy, setSavedPolicy] = useState<Policy | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -131,6 +146,7 @@ function AiSettingsInner() {
         apiGet<UsageResponse>("/admin/ai-policy/usage").catch(() => null),
       ]);
       setPolicy(p);
+      setSavedPolicy(p);
       setUsage(u);
     } catch (e) {
       toast({
@@ -147,8 +163,60 @@ function AiSettingsInner() {
     load();
   }, [load]);
 
+  const rulesDirty =
+    !!policy && !!savedPolicy && policy.customRules !== savedPolicy.customRules;
+
+  // Warn before leaving with unsaved custom rules. The switches and limits
+  // save on change, so only this free-text field can hold pending edits.
+  useEffect(() => {
+    if (!rulesDirty) return;
+    const warn = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [rulesDirty]);
+
   const patch = (p: Partial<Policy>) =>
     setPolicy((cur) => (cur ? { ...cur, ...p } : cur));
+
+  /**
+   * Switches and limits save the moment they change. Previously they only
+   * updated local state, so an admin could turn off strict mode, leave the
+   * page, and come back to find it still on — the change was never sent.
+   * The new value is shown immediately and rolled back if the server
+   * rejects it, so what is on screen is always what is stored.
+   */
+  const applyNow = async (p: Partial<Policy>, label: string) => {
+    if (!policy || autoSaving) return;
+    // Nothing to send when the value already matches what is stored — this is
+    // what keeps a limit field that was focused and left alone from saving.
+    const alreadyStored =
+      !!savedPolicy &&
+      (Object.keys(p) as (keyof Policy)[]).every((k) => savedPolicy[k] === p[k]);
+    if (alreadyStored) return;
+    const previous = policy;
+    patch(p);
+    setAutoSaving(true);
+    try {
+      const saved = await apiPut<Policy>("/admin/ai-policy", p);
+      setPolicy(saved);
+      setSavedPolicy(saved);
+      toast({ title: `${label} se guardó`, variant: "success" });
+    } catch (e) {
+      setPolicy(previous);
+      toast({
+        title: "No se pudo guardar el cambio",
+        description:
+          (e as Error).message ||
+          "Revisa tu conexión e inténtalo de nuevo. El ajuste quedó como estaba.",
+        variant: "error",
+      });
+    } finally {
+      setAutoSaving(false);
+    }
+  };
 
   const save = async () => {
     if (!policy) return;
@@ -156,7 +224,8 @@ function AiSettingsInner() {
     try {
       const saved = await apiPut<Policy>("/admin/ai-policy", policy);
       setPolicy(saved);
-      toast({ title: "Reglas de IA guardadas", variant: "success" });
+      setSavedPolicy(saved);
+      toast({ title: "Reglas personalizadas guardadas", variant: "success" });
     } catch (e) {
       toast({
         title: "Error al guardar",
@@ -281,28 +350,49 @@ function AiSettingsInner() {
         <h2 className="mb-1 flex items-center gap-2 text-sm font-semibold text-ink-900">
           <ShieldCheck className="h-4 w-4 text-brand-600" /> Activación y límites
         </h2>
+        <p className="mb-3 flex items-center gap-1.5 text-xs text-ink-500">
+          {autoSaving ? (
+            <>
+              <Loader2 className="h-3 w-3 animate-spin text-brand-500" />
+              Guardando tu cambio…
+            </>
+          ) : (
+            <>
+              <Check className="h-3 w-3 text-emerald-600" />
+              Los cambios de esta sección se guardan solos.
+            </>
+          )}
+        </p>
         <div className="divide-y divide-ink-100">
           <Toggle
             checked={policy.coachEnabled}
-            onChange={(v) => patch({ coachEnabled: v })}
+            disabled={autoSaving}
+            onChange={(v) => applyNow({ coachEnabled: v }, "Coach IA")}
             label="Coach IA activado"
             hint="Permite a los estudiantes hacer preguntas dentro de la lección."
           />
           <Toggle
             checked={policy.generatorEnabled}
-            onChange={(v) => patch({ generatorEnabled: v })}
+            disabled={autoSaving}
+            onChange={(v) =>
+              applyNow({ generatorEnabled: v }, "Generador de lecciones")
+            }
             label="Generador de lecciones activado"
             hint="Permite a los administradores crear lecciones con IA."
           />
           <Toggle
             checked={policy.strictMode}
-            onChange={(v) => patch({ strictMode: v })}
+            disabled={autoSaving}
+            onChange={(v) => applyNow({ strictMode: v }, "Modo estricto")}
             label="Modo estricto (solo temas de seguridad)"
             hint="El Coach rechaza preguntas fuera de seguridad laboral. Recomendado."
           />
           <Toggle
             checked={policy.requireApproval}
-            onChange={(v) => patch({ requireApproval: v })}
+            disabled={autoSaving}
+            onChange={(v) =>
+              applyNow({ requireApproval: v }, "Revisión antes de publicar")
+            }
             label="Revisar lecciones antes de publicar"
             hint="Las lecciones generadas con IA deben guardarse manualmente antes de que las vean los estudiantes."
           />
@@ -323,6 +413,12 @@ function AiSettingsInner() {
               onChange={(e) =>
                 patch({ coachDailyLimit: Number(e.target.value) })
               }
+              onBlur={() =>
+                applyNow(
+                  { coachDailyLimit: policy.coachDailyLimit },
+                  "Límite diario del Coach",
+                )
+              }
               className="w-20 rounded-lg border border-ink-200 px-2 py-1 text-sm"
             />
           </div>
@@ -342,6 +438,12 @@ function AiSettingsInner() {
               value={policy.generatorMaxBlocks}
               onChange={(e) =>
                 patch({ generatorMaxBlocks: Number(e.target.value) })
+              }
+              onBlur={() =>
+                applyNow(
+                  { generatorMaxBlocks: policy.generatorMaxBlocks },
+                  "Máximo de bloques",
+                )
               }
               className="w-20 rounded-lg border border-ink-200 px-2 py-1 text-sm"
             />
@@ -369,20 +471,31 @@ function AiSettingsInner() {
         <div className="mt-1 text-right text-xs text-ink-400">
           {policy.customRules.length}/4000
         </div>
-      </section>
 
-      <button
-        onClick={save}
-        disabled={saving}
-        className="inline-flex items-center gap-2 rounded-lg bg-brand-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-50"
-      >
-        {saving ? (
-          <Loader2 className="h-4 w-4 animate-spin" />
-        ) : (
-          <Save className="h-4 w-4" />
-        )}
-        Guardar reglas
-      </button>
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-ink-100 pt-3">
+          <p className="text-xs text-ink-500">
+            {rulesDirty ? (
+              <span className="font-medium text-amber-700">
+                Tienes cambios sin guardar en este texto.
+              </span>
+            ) : (
+              "Este texto no tiene cambios pendientes."
+            )}
+          </p>
+          <button
+            onClick={save}
+            disabled={saving || !rulesDirty}
+            className="inline-flex items-center gap-2 rounded-lg bg-brand-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-50"
+          >
+            {saving ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <Save className="h-4 w-4" />
+            )}
+            Guardar reglas personalizadas
+          </button>
+        </div>
+      </section>
 
       {/* Audit log */}
       {usage && usage.recent.length > 0 && (

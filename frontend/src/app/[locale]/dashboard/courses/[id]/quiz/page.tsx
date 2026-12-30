@@ -11,6 +11,7 @@ import {
   Loader2,
 } from "lucide-react";
 import { apiGet, apiPost } from "@/lib/api";
+import { getAccessToken } from "@/lib/session";
 import { useToast } from "@/components/ui/Toast";
 import { cn } from "@/lib/cn";
 
@@ -60,7 +61,7 @@ export default function QuizPage({
   // Auth guard + initial fetch.
   useEffect(() => {
     if (typeof window !== "undefined") {
-      const token = window.localStorage.getItem("procheck_token");
+      const token = getAccessToken();
       if (!token) {
         router.replace(`/login?returnTo=/dashboard/courses/${id}/quiz`);
         return;

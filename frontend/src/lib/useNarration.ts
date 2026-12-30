@@ -11,6 +11,19 @@ interface NarrationState {
   natural: boolean; // true when playing an ElevenLabs MP3, false for browser TTS
   /** Set when narration could not be played at all. Never blocks the lesson. */
   failed: boolean;
+  /**
+   * Narration was requested but no audio has started yet (fetching the MP3, or
+   * waiting for the speech engine). The UI must NOT present this as playing.
+   */
+  preparing: boolean;
+  /**
+   * True once narration has actually been heard through to the end. Distinct
+   * from `done`, which only means "narration is no longer pending" and is also
+   * set on failure. Never gates lesson progress.
+   */
+  completed: boolean;
+  /** Real audio was heard at some point during the current narration. */
+  started: boolean;
 }
 
 const API_URL =
@@ -40,6 +53,9 @@ export function useNarration() {
     done: false,
     natural: false,
     failed: false,
+    preparing: false,
+    completed: false,
+    started: false,
   });
 
   const utterRef = useRef<SpeechSynthesisUtterance | null>(null);
@@ -53,6 +69,11 @@ export function useNarration() {
   // Tracks the latest speak() call so a slow TTS fetch that resolves after the
   // user moved on doesn't start playing over a newer request.
   const genRef = useRef(0);
+  // Whether real audio has been heard for the CURRENT speak() call. Used to
+  // tell "narration finished" apart from "narration never produced a sound"
+  // (BUG-055) — the engine can accept an utterance and stay silent.
+  const startedRef = useRef(false);
+  const prepareTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const ttsAvailableRef = useRef<boolean | null>(null);
   // speakNatural is defined before speakBrowser but needs to hand over to it
@@ -63,6 +84,10 @@ export function useNarration() {
     if (watchdogRef.current) {
       clearInterval(watchdogRef.current);
       watchdogRef.current = null;
+    }
+    if (prepareTimerRef.current) {
+      clearTimeout(prepareTimerRef.current);
+      prepareTimerRef.current = null;
     }
   }, []);
 
@@ -115,8 +140,12 @@ export function useNarration() {
         setState((s) => ({
           ...s,
           speaking: false,
+          preparing: false,
           done: true,
-          progress: 1,
+          // Progress stays where it is: claiming 1 here is what made the
+          // narration read as "finished" when nothing ever played (BUG-055).
+          progress: 0,
+          completed: false,
           failed: true,
         }));
         return;
@@ -133,25 +162,37 @@ export function useNarration() {
 
       const settle = (failed = false) => {
         clearWatchdog();
-        setState((s) => ({
-          ...s,
-          speaking: false,
-          paused: false,
-          progress: 1,
-          done: true,
-          failed: failed || s.failed,
-        }));
+        setState((s) => {
+          const didFail = failed || s.failed;
+          return {
+            ...s,
+            speaking: false,
+            preparing: false,
+            paused: false,
+            // Only a narration that actually played reaches 100%. On failure
+            // the indicator must not pretend the audio was heard (BUG-055).
+            progress: didFail ? s.progress : 1,
+            done: true,
+            completed: !didFail && s.started,
+            failed: didFail,
+          };
+        });
       };
 
-      u.onstart = () =>
+      u.onstart = () => {
+        startedRef.current = true;
         setState((s) => ({
           ...s,
           speaking: true,
+          preparing: false,
           paused: false,
           done: false,
           progress: 0,
+          completed: false,
           natural: false,
+          started: true,
         }));
+      };
       u.onboundary = (e) => {
         const idx = e.charIndex ?? 0;
         const p = Math.min(1, idx / Math.max(1, textLenRef.current));
@@ -182,11 +223,13 @@ export function useNarration() {
         const synth = window.speechSynthesis;
         // Give the engine a moment to start before trusting `speaking`.
         if (ticks > 3 && !synth.speaking && !synth.pending && !synth.paused) {
-          settle(false);
+          // If `onstart` never fired, the engine accepted the utterance and
+          // produced nothing: silent failure, not a finished narration.
+          settle(!startedRef.current);
           return;
         }
         // Hard ceiling: ~4 minutes. Never leave the learner waiting forever.
-        if (ticks > 480) settle(false);
+        if (ticks > 480) settle(!startedRef.current);
       }, 500);
     },
     [pickVoice, clearWatchdog],
@@ -221,14 +264,20 @@ export function useNarration() {
         const audio = new Audio(url);
         audioRef.current = audio;
 
-        audio.onplay = () =>
+        audio.onplay = () => {
+          startedRef.current = true;
           setState((s) => ({
             ...s,
             speaking: true,
+            preparing: false,
             paused: false,
             done: false,
+            completed: false,
+            failed: false,
             natural: true,
+            started: true,
           }));
+        };
         audio.ontimeupdate = () => {
           const d = audio.duration || 0;
           if (d > 0)
@@ -241,9 +290,11 @@ export function useNarration() {
           setState((s) => ({
             ...s,
             speaking: false,
+            preparing: false,
             paused: false,
             progress: 1,
             done: true,
+            completed: true,
           }));
         // A blob that will not decode must not strand the bar: hand over to
         // the browser voice instead (BUG-036).
@@ -270,6 +321,7 @@ export function useNarration() {
     (text: string) => {
       const clean = (text || "").trim();
       const gen = ++genRef.current;
+      startedRef.current = false;
       clearWatchdog();
 
       // Stop anything currently playing.
@@ -279,18 +331,49 @@ export function useNarration() {
       cleanupAudio();
 
       if (!clean) {
-        setState((s) => ({ ...s, done: true, progress: 1 }));
+        setState((s) => ({
+          ...s,
+          speaking: false,
+          preparing: false,
+          done: true,
+          progress: 1,
+          completed: true,
+        }));
         return;
       }
 
+      // ROOT CAUSE OF BUG-055: this used to set `speaking: true` here, before
+      // any audio existed. The player's button branches on `speaking`, so the
+      // click flipped it to "Pausar" and the narration read as playing even
+      // when /tts/narrate failed and no sound ever came out. We now enter a
+      // "preparing" state and only claim to be speaking once a real `onplay`
+      // / `onstart` event fires.
       setState((s) => ({
         ...s,
-        speaking: true,
+        speaking: false,
+        preparing: true,
         paused: false,
         done: false,
         progress: 0,
+        completed: false,
+        started: false,
         failed: false,
       }));
+
+      // Safety net for the "Preparando audio…" state: if no audio has
+      // actually started within a few seconds (a hung request, or an engine
+      // that accepts the utterance and never fires `onplay`/`onstart`), settle
+      // as failed rather than leaving the learner looking at a spinner. The
+      // lesson is never blocked either way.
+      if (prepareTimerRef.current) clearTimeout(prepareTimerRef.current);
+      prepareTimerRef.current = setTimeout(() => {
+        if (gen !== genRef.current || startedRef.current) return;
+        setState((s) =>
+          s.preparing
+            ? { ...s, preparing: false, done: true, failed: true }
+            : s,
+        );
+      }, 12000);
 
       // Try natural voice first; fall back to browser speech.
       if (ttsAvailableRef.current !== false) {
@@ -329,7 +412,12 @@ export function useNarration() {
       window.speechSynthesis.cancel();
     }
     cleanupAudio();
-    setState((s) => ({ ...s, speaking: false, paused: false }));
+    setState((s) => ({
+      ...s,
+      speaking: false,
+      preparing: false,
+      paused: false,
+    }));
   }, [cleanupAudio, clearWatchdog]);
 
   return { ...state, speak, pause, resume, stop };

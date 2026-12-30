@@ -31,6 +31,9 @@ function TrainerProfilePageInner() {
   const [toast, setToast] = useState<string | null>(null);
   const [fieldErrs, setFieldErrs] = useState<Record<string, string>>({});
   const [specialtyInput, setSpecialtyInput] = useState("");
+  // The hourly rate is held as text so an unset rate shows an empty field
+  // instead of a literal 0, which made typed digits read as "0450".
+  const [hourlyRate, setHourlyRate] = useState("");
   const user = typeof window !== "undefined" ? getCurrentUser() : null;
 
   useEffect(() => {
@@ -38,6 +41,7 @@ function TrainerProfilePageInner() {
       try {
         const d = await apiGet<TrainerProfile>("/training/trainer-profile/me");
         setProfile(d);
+        setHourlyRate(d.hourlyRate ? String(d.hourlyRate) : "");
       } catch (e) {
         const msg = (e as Error).message || "";
         if (/not found|404/i.test(msg)) {
@@ -92,7 +96,7 @@ function TrainerProfilePageInner() {
       await apiPatch(`/training/trainer-profile/${profile.userId}`, {
         stpsRegistration: (profile.stpsRegistration || "").trim(),
         rfc: (profile.rfc || "").trim().toUpperCase(),
-        hourlyRate: profile.hourlyRate,
+        hourlyRate: Number(hourlyRate) || 0,
         bio: profile.bio,
         specialties: profile.specialties,
       });
@@ -184,11 +188,19 @@ function TrainerProfilePageInner() {
             <div>
               <Label>Tarifa por hora (MXN)</Label>
               <Input
-                type="number"
-                value={profile.hourlyRate || 0}
-                onChange={(e) =>
-                  set("hourlyRate", Number(e.target.value) || 0)
-                }
+                type="text"
+                inputMode="decimal"
+                value={hourlyRate}
+                onChange={(e) => {
+                  const cleaned = e.target.value.replace(/[^\d.]/g, "");
+                  const [whole, ...rest] = cleaned.split(".");
+                  setHourlyRate(
+                    rest.length
+                      ? `${whole}.${rest.join("").slice(0, 2)}`
+                      : whole,
+                  );
+                }}
+                placeholder="0"
               />
             </div>
             <div className="md:col-span-2">

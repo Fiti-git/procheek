@@ -1,7 +1,18 @@
 "use client";
 
 // Client-side API helpers for PROCHECK backend.
-// Reads JWT from localStorage under `procheck_token`.
+// Tokens live in localStorage and are managed by ./session, which renews the
+// short-lived access token silently so an active user is never signed out
+// mid-task (BUG-059).
+
+import {
+  accessTokenNeedsRenewal,
+  clearTokens,
+  getAccessToken,
+  getRefreshToken,
+  renewSession,
+  storeTokens,
+} from "./session";
 
 function getApiUrl(): string {
   const envUrl = process.env.NEXT_PUBLIC_API_URL;
@@ -34,8 +45,7 @@ export type CurrentUser = {
 };
 
 function getToken(): string | null {
-  if (typeof window === "undefined") return null;
-  return window.localStorage.getItem("procheck_token");
+  return getAccessToken();
 }
 
 function authHeaders(): Record<string, string> {
@@ -45,12 +55,6 @@ function authHeaders(): Record<string, string> {
 
 async function handle(res: Response) {
   if (!res.ok) {
-    // Session expired / invalid token: clear it and send the user to login.
-    // Keyed off the real backend auth response, so it fires exactly when the
-    // JWT has expired — no guessing with client timers.
-    if (res.status === 401) {
-      handleSessionExpired();
-    }
     let msg = `${res.status} ${res.statusText}`;
     try {
       const body = await res.json();
@@ -73,12 +77,81 @@ async function handle(res: Response) {
   return res.text();
 }
 
+/**
+ * Performs an authenticated request, renewing the access token when needed
+ * (BUG-059).
+ *
+ * Two layers, because either one alone leaves a hole:
+ *
+ *  1. BEFORE sending, if the stored access token is at or past its renewal
+ *     point, renew first. This is the common path for an active user and costs
+ *     no failed request.
+ *  2. If the request comes back 401 anyway — the token expired mid-flight, or
+ *     the clock was skewed — renew ONCE and replay the request with the new
+ *     token. Only if renewal reports the session is truly over do we send the
+ *     user to the login screen.
+ *
+ * Concurrent callers share a single renewal (see `renewSession`), so a screen
+ * that loads ten panels at once performs one exchange, not ten.
+ */
+async function authedFetch(path: string, init: RequestInit): Promise<Response> {
+  const url = `${API_URL}${path}`;
+  const send = () =>
+    fetch(url, {
+      ...init,
+      headers: {
+        "Content-Type": "application/json",
+        ...(init.headers as Record<string, string> | undefined),
+        ...authHeaders(),
+      },
+    });
+
+  if (accessTokenNeedsRenewal()) {
+    try {
+      const renewed = await renewSession(API_URL);
+      if (renewed === null && getRefreshToken() === null) {
+        // No way to renew at all. Fall through: an endpoint that needs no
+        // session still works, and one that does will 401 below.
+      } else if (renewed === null) {
+        handleSessionExpired();
+      }
+    } catch {
+      // Renewal could not be reached. Try the request with the token we have —
+      // it may still be inside its final seconds, and a transient network
+      // problem must not log an active user out.
+    }
+  }
+
+  const res = await send();
+  if (res.status !== 401) return res;
+
+  // The access token was rejected. Attempt exactly one silent renewal+replay.
+  if (!getRefreshToken()) {
+    handleSessionExpired();
+    return res;
+  }
+
+  let renewed: string | null;
+  try {
+    renewed = await renewSession(API_URL);
+  } catch {
+    // Renewal endpoint unreachable — report the original failure rather than
+    // ending a session that may well still be valid.
+    return res;
+  }
+
+  if (!renewed) {
+    // The refresh token is expired or revoked: this really is the end of the
+    // session, which is the one case where redirecting is correct.
+    handleSessionExpired();
+    return res;
+  }
+
+  return send();
+}
+
 export async function apiGet<T = unknown>(path: string): Promise<T> {
-  const res = await fetch(`${API_URL}${path}`, {
-    method: "GET",
-    headers: { "Content-Type": "application/json", ...authHeaders() },
-    cache: "no-store",
-  });
+  const res = await authedFetch(path, { method: "GET", cache: "no-store" });
   return handle(res) as Promise<T>;
 }
 
@@ -86,9 +159,8 @@ export async function apiPost<T = unknown>(
   path: string,
   body?: unknown,
 ): Promise<T> {
-  const res = await fetch(`${API_URL}${path}`, {
+  const res = await authedFetch(path, {
     method: "POST",
-    headers: { "Content-Type": "application/json", ...authHeaders() },
     body: body ? JSON.stringify(body) : undefined,
   });
   return handle(res) as Promise<T>;
@@ -98,9 +170,8 @@ export async function apiPatch<T = unknown>(
   path: string,
   body?: unknown,
 ): Promise<T> {
-  const res = await fetch(`${API_URL}${path}`, {
+  const res = await authedFetch(path, {
     method: "PATCH",
-    headers: { "Content-Type": "application/json", ...authHeaders() },
     body: body ? JSON.stringify(body) : undefined,
   });
   return handle(res) as Promise<T>;
@@ -110,20 +181,33 @@ export async function apiPut<T = unknown>(
   path: string,
   body?: unknown,
 ): Promise<T> {
-  const res = await fetch(`${API_URL}${path}`, {
+  const res = await authedFetch(path, {
     method: "PUT",
-    headers: { "Content-Type": "application/json", ...authHeaders() },
     body: body ? JSON.stringify(body) : undefined,
   });
   return handle(res) as Promise<T>;
 }
 
 export async function apiDelete<T = unknown>(path: string): Promise<T> {
-  const res = await fetch(`${API_URL}${path}`, {
-    method: "DELETE",
-    headers: { "Content-Type": "application/json", ...authHeaders() },
-  });
+  const res = await authedFetch(path, { method: "DELETE" });
   return handle(res) as Promise<T>;
+}
+
+/**
+ * Returns a valid access token for callers that build their own `fetch` (file
+ * downloads and the narration stream, which need non-JSON responses), renewing
+ * first when the stored one is about to expire so those requests are covered by
+ * the same silent renewal as everything else.
+ */
+export async function getFreshAccessToken(): Promise<string | null> {
+  if (accessTokenNeedsRenewal()) {
+    try {
+      await renewSession(API_URL);
+    } catch {
+      /* keep whatever token we have */
+    }
+  }
+  return getAccessToken();
 }
 
 export async function login(
@@ -139,6 +223,7 @@ export async function login(
   const raw = (await handle(res)) as {
     accessToken?: string;
     token?: string;
+    refreshToken?: string;
     user: CurrentUser & { firstName?: string; lastName?: string };
   };
   const token = raw.accessToken || raw.token || "";
@@ -153,7 +238,13 @@ export async function login(
     // Clear any progress cached by a previous user of this browser before the
     // new session starts (BUG-031).
     purgeLegacyProgressKeys();
-    window.localStorage.setItem("procheck_token", token);
+    // Drop the previous session's tokens before writing the new pair, so a
+    // refresh token belonging to whoever used this browser last can never be
+    // carried into this session.
+    clearTokens();
+    // Keep the refresh token alongside the access token, so an active session
+    // can be renewed silently instead of dying at the 15-minute mark (BUG-059).
+    storeTokens({ accessToken: token, refreshToken: raw.refreshToken });
     window.localStorage.setItem("procheck_user", JSON.stringify(user));
   }
   return { token, user };
@@ -174,6 +265,7 @@ export async function registerPublic(input: {
   const raw = (await handle(res)) as {
     accessToken?: string;
     token?: string;
+    refreshToken?: string;
     user: CurrentUser & { firstName?: string; lastName?: string };
   };
   const token = raw.accessToken || raw.token || "";
@@ -186,7 +278,8 @@ export async function registerPublic(input: {
   };
   if (typeof window !== "undefined") {
     purgeLegacyProgressKeys();
-    window.localStorage.setItem("procheck_token", token);
+    clearTokens();
+    storeTokens({ accessToken: token, refreshToken: raw.refreshToken });
     window.localStorage.setItem("procheck_user", JSON.stringify(user));
   }
   return { token, user };
@@ -218,7 +311,7 @@ export function purgeLegacyProgressKeys() {
 
 export function logout() {
   if (typeof window === "undefined") return;
-  window.localStorage.removeItem("procheck_token");
+  clearTokens();
   window.localStorage.removeItem("procheck_user");
   purgeLegacyProgressKeys();
 }

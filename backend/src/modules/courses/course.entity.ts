@@ -73,7 +73,7 @@ export class Course {
   @Column({ type: 'text', nullable: true })
   industry!: string | null;
 
-  // Course tier: basico | complementario
+  // Course tier: basico | intermedio | complementario
   @Column({ type: 'text', nullable: true })
   tier!: string | null;
 

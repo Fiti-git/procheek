@@ -22,6 +22,9 @@ import {
   fetchCourses,
   normalizeCourse,
   type ApiCourse,
+  type CourseTier,
+  courseTiers,
+  normalizeTier,
 } from "@/lib/course-types";
 import { imageForCourse } from "@/lib/images";
 import { CourseImage } from "@/components/CourseImage";
@@ -31,11 +34,47 @@ import { RoleGate } from "@/components/RoleGate";
 import { CourseFormModal, type CourseFormValues } from "@/components/CourseFormModal";
 import { apiPost, apiPatch, apiDelete } from "@/lib/api";
 
+/** Badge colour per level. `intermedio` is a real stored level (NOM-009,
+ *  NOM-033, NOM-161), so it gets its own colour rather than being lumped in
+ *  with Complementario as the old two-way badge did (BUG-058). */
+const tierBadgeCls: Record<CourseTier, string> = {
+  basico: "bg-emerald-50 text-emerald-700 border border-emerald-100",
+  intermedio: "bg-amber-50 text-amber-700 border border-amber-100",
+  complementario: "bg-blue-50 text-blue-700 border border-blue-100",
+};
+
+function tierLabel(raw: unknown): string {
+  const key = normalizeTier(raw);
+  return courseTiers.find((t) => t.key === key)?.label ?? "B\u00e1sico";
+}
+
+/** Lowercase + strip accents, so stored values compare regardless of spelling. */
+function plain(raw: unknown): string {
+  return String(raw ?? "")
+    .trim()
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
+}
+
+// The edit form renders Nivel and Industria as <select> elements. A <select>
+// whose value matches none of its <option> values silently falls back to
+// showing the FIRST option ("Básico" / "Química"), so a course stored with a
+// differently-spelled or legacy value opened as if it were basico/quimica —
+// and saving the form then overwrote the real value. Mapping whatever is
+// stored onto the canonical option value before the form is seeded keeps the
+// form showing the saved level and industry.
+function canonicalIndustry(raw: unknown): Industry {
+  const v = plain(raw);
+  const match = industries.find((i) => i.key === v);
+  return match ? match.key : "general";
+}
+
 function AdminCoursesPageInner() {
   const { toast } = useToast();
   const [search, setSearch] = useState("");
   const [industry, setIndustry] = useState<Industry | "all">("all");
-  const [tier, setTier] = useState<"all" | "basico" | "complementario">("all");
+  const [tier, setTier] = useState<"all" | CourseTier>("all");
   const [openMenu, setOpenMenu] = useState<string | null>(null);
 
   const [items, setItems] = useState<Course[]>([]);
@@ -77,7 +116,7 @@ function AdminCoursesPageInner() {
     () =>
       items.filter((c) => {
         if (industry !== "all" && c.industry !== industry) return false;
-        if (tier !== "all" && c.tier !== tier) return false;
+        if (tier !== "all" && normalizeTier(c.tier) !== tier) return false;
         if (search) {
           const s = search.toLowerCase();
           if (
@@ -100,7 +139,11 @@ function AdminCoursesPageInner() {
 
   const openEdit = (c: Course) => {
     setModalMode("edit");
-    setEditing(c);
+    setEditing({
+      ...c,
+      tier: normalizeTier(c.tier),
+      industry: canonicalIndustry(c.industry),
+    });
     setModalError(null);
     setModalOpen(true);
   };
@@ -300,8 +343,11 @@ function AdminCoursesPageInner() {
             className="h-11 rounded-lg border border-line bg-white px-3 text-sm text-ink-800 focus:outline-none focus:border-ink"
           >
             <option value="all">Todos los niveles</option>
-            <option value="basico">Básicos</option>
-            <option value="complementario">Complementarios</option>
+            {courseTiers.map((t) => (
+              <option key={t.key} value={t.key}>
+                {t.label}
+              </option>
+            ))}
           </select>
         </div>
       </div>
@@ -431,12 +477,10 @@ function AdminCoursesPageInner() {
                       <span
                         className={cn(
                           "inline-flex text-xs font-semibold px-2 py-0.5 rounded",
-                          c.tier === "basico"
-                            ? "bg-emerald-50 text-emerald-700 border border-emerald-100"
-                            : "bg-blue-50 text-blue-700 border border-blue-100",
+                          tierBadgeCls[normalizeTier(c.tier)],
                         )}
                       >
-                        {c.tier === "basico" ? "Básico" : "Complementario"}
+                        {tierLabel(c.tier)}
                       </span>
                     </td>
                     <td className="px-5 py-3 text-right font-mono text-ink-700">

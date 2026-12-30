@@ -74,7 +74,9 @@ function ReportsPageInner() {
       icon: BookOpen,
     },
     {
-      label: "Certificados emitidos",
+      // Revoked certificates are excluded from this total, so the wording
+      // matches the CSV and PDF exports.
+      label: "Certificados vigentes",
       value: summary ? summary.totalCertificates.toLocaleString("es-MX") : "—",
       icon: Award,
     },

@@ -2,7 +2,14 @@
 
 import { useEffect, useState } from "react";
 import { X } from "lucide-react";
-import { industries, type Industry, type Course } from "@/lib/course-types";
+import {
+  industries,
+  courseTiers,
+  normalizeTier,
+  type Industry,
+  type Course,
+  type CourseTier,
+} from "@/lib/course-types";
 import { cn } from "@/lib/cn";
 
 export type CourseFormValues = {
@@ -12,7 +19,7 @@ export type CourseFormValues = {
   hours: number;
   price: number;
   industry: Industry;
-  tier: "basico" | "complementario";
+  tier: CourseTier;
   imageUrl: string;
 };
 
@@ -56,7 +63,7 @@ export function CourseFormModal({
         hours: Number(initial.hours ?? 0),
         price: Number(initial.price ?? 0),
         industry: (initial.industry as Industry) || "general",
-        tier: (initial.tier as "basico" | "complementario") || "basico",
+        tier: normalizeTier(initial.tier),
         imageUrl:
           (initial as unknown as { imageUrl?: string }).imageUrl ||
           initial.image ||
@@ -176,12 +183,15 @@ export function CourseFormModal({
               <select
                 value={values.tier}
                 onChange={(e) =>
-                  set("tier", e.target.value as "basico" | "complementario")
+                  set("tier", e.target.value as CourseTier)
                 }
                 className={inputCls}
               >
-                <option value="basico">Básico</option>
-                <option value="complementario">Complementario</option>
+                {courseTiers.map((t) => (
+                  <option key={t.key} value={t.key}>
+                    {t.label}
+                  </option>
+                ))}
               </select>
             </Field>
           </div>

@@ -123,6 +123,81 @@ describe('AuthService', () => {
     await expect(svc.refreshTokens('t')).rejects.toThrow(UnauthorizedException);
   });
 
+  // BUG-059: refresh tokens rotate on every use, so two tabs renewing at the
+  // same instant both send the same token. The loser of that race must not be
+  // signed out.
+  it('refreshTokens accepts a token rotated moments ago by a parallel renewal', async () => {
+    const { svc, usersSvc, refresh } = make();
+    const justRotated: any = {
+      id: 'r-old',
+      userId: 'u-1',
+      tokenHash: 'hash',
+      revokedAt: new Date(Date.now() - 1_000), // rotated 1s ago
+      replacedById: 'r-new',
+      expiresAt: new Date(Date.now() + 60_000),
+    };
+    refresh.findOne.mockResolvedValue(justRotated);
+    usersSvc.findById.mockResolvedValue({
+      id: 'u-1', email: 'a@b.com', role: Role.CLIENT, isActive: true,
+    });
+    const res = await svc.refreshTokens('anytoken');
+    expect(res.accessToken).toBe('signed.jwt.token');
+    expect(res.refreshToken).toBeDefined();
+  });
+
+  it('refreshTokens keeps the original revokedAt when reusing inside the grace window', async () => {
+    const { svc, usersSvc, refresh } = make();
+    const revokedAt = new Date(Date.now() - 1_000);
+    const justRotated: any = {
+      id: 'r-old',
+      userId: 'u-1',
+      tokenHash: 'hash',
+      revokedAt,
+      replacedById: 'r-new',
+      expiresAt: new Date(Date.now() + 60_000),
+    };
+    refresh.findOne.mockResolvedValue(justRotated);
+    usersSvc.findById.mockResolvedValue({
+      id: 'u-1', email: 'a@b.com', role: Role.CLIENT, isActive: true,
+    });
+    await svc.refreshTokens('anytoken');
+    // Unchanged, so repeated reuse cannot slide the window forward forever.
+    expect(justRotated.revokedAt).toBe(revokedAt);
+    expect(justRotated.replacedById).toBe('r-new');
+  });
+
+  it('refreshTokens rejects a token rotated longer ago than the grace window', async () => {
+    const { svc, refresh } = make();
+    refresh.findOne.mockResolvedValue({
+      id: 'r-old',
+      userId: 'u-1',
+      revokedAt: new Date(Date.now() - 5 * 60_000), // 5 minutes ago
+      replacedById: 'r-new',
+      expiresAt: new Date(Date.now() + 60_000),
+    });
+    await expect(svc.refreshTokens('t')).rejects.toThrow(UnauthorizedException);
+  });
+
+  it('refreshTokens rejects a token revoked by logout even if revoked just now', async () => {
+    const { svc, refresh } = make();
+    refresh.findOne.mockResolvedValue({
+      id: 'r-old',
+      userId: 'u-1',
+      revokedAt: new Date(),
+      replacedById: null, // logout revokes without a replacement
+      expiresAt: new Date(Date.now() + 60_000),
+    });
+    await expect(svc.refreshTokens('t')).rejects.toThrow(UnauthorizedException);
+  });
+
+  it('refreshTokens error message stays user-facing Spanish with no internals', async () => {
+    const { svc, refresh } = make();
+    refresh.findOne.mockResolvedValue(null);
+    await expect(svc.refreshTokens('t')).rejects.toThrow(
+      'Tu sesión expiró. Vuelve a iniciar sesión.',
+    );
+  });
+
   it('logout inserts jti into blocklist', async () => {
     const { svc, blocklist } = make();
     await svc.logout('u-1', 'jti-1', Math.floor(Date.now() / 1000) + 900);

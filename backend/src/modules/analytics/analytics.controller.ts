@@ -5,31 +5,11 @@ import { AnalyticsService, RequestUser } from './analytics.service';
 import { Roles } from '../../common/roles.decorator';
 import { RolesGuard } from '../../common/roles.guard';
 import { Role } from '../../common/roles';
-
-const MX_TZ = 'America/Mexico_City';
-
-/**
- * Dates for Mexican users: `2026-12-16 11:39` in America/Mexico_City, which
- * Excel recognises as a date. Previously these columns carried the raw
- * `Date.toString()` ("Wed Dec 16 2026 17:39:14 GMT+0000 …") in UTC (BUG-048).
- */
-function formatMxDateTime(value: Date | string): string {
-  const d = value instanceof Date ? value : new Date(value);
-  if (Number.isNaN(d.getTime())) return '';
-  const parts = new Intl.DateTimeFormat('es-MX', {
-    timeZone: MX_TZ,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  }).formatToParts(d);
-  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? '';
-  // Intl renders midnight as "24" in some ICU builds; normalise it.
-  const hour = get('hour') === '24' ? '00' : get('hour');
-  return `${get('year')}-${get('month')}-${get('day')} ${hour}:${get('minute')}`;
-}
+import {
+  formatMxDateTime,
+  hasWatchData,
+  isBlankCell,
+} from '../../common/report-format';
 
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
 
@@ -53,14 +33,7 @@ function toCsv(
   if (rows.length === 0) return '';
   let headers = Object.keys(rows[0]);
   if (opts.dropEmptyColumns !== false) {
-    headers = headers.filter((h) =>
-      rows.some((r) => {
-        const v = r[h];
-        if (v == null || v === '') return false;
-        if (typeof v === 'number') return v !== 0;
-        return true;
-      }),
-    );
+    headers = headers.filter((h) => rows.some((r) => !isBlankCell(r[h])));
   }
   if (headers.length === 0) return '';
   const esc = (v: unknown) => {
@@ -146,9 +119,23 @@ export class AnalyticsController {
       { Métrica: 'Cursos completados', Valor: d.completions },
       { Métrica: 'Certificados vigentes emitidos', Valor: d.certificates },
       { Métrica: 'Ingresos (MXN)', Valor: d.revenueMxn },
-      { Métrica: 'Tasa de aprobación (%)', Valor: d.passRate ?? 'Sin datos' },
-      { Métrica: 'Promedio visto (%)', Valor: d.avgWatchPct ?? 'Sin datos' },
     ];
+    // Revoked certificates are shown on their own line so the valid total is
+    // never confused with the number of certificates ever issued (BUG-052).
+    if (d.revokedCertificates > 0) {
+      rows.push({
+        Métrica: 'Certificados revocados',
+        Valor: d.revokedCertificates,
+      });
+    }
+    if (d.passRate != null) {
+      rows.push({ Métrica: 'Tasa de aprobación (%)', Valor: d.passRate });
+    }
+    // No video tracking on this account means no video line at all: a row
+    // reading "Sin datos" is noise the client cannot act on (BUG-050).
+    if (hasWatchData({ overviewAvgWatchPct: d.avgWatchPct })) {
+      rows.push({ Métrica: 'Promedio visto (%)', Valor: d.avgWatchPct });
+    }
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', 'attachment; filename="resumen.csv"');
     // Keep every metric row even when a value is 0 — a zero is meaningful here.
@@ -186,7 +173,10 @@ export class AnalyticsController {
       Empresa: r.companyName ?? '',
       Inscripciones: r.enrollments,
       Completados: r.completions,
-      Certificados: r.certificates,
+      // Valid certificates only. Revoked ones get their own column, which
+      // `toCsv` drops when nobody has any (BUG-052).
+      'Certificados vigentes': r.certificates,
+      'Certificados revocados': r.revokedCertificates,
       'Tiempo de video (min)': Math.round((r.totalWatchSec ?? 0) / 60),
       'Última actividad': r.lastActivityAt ?? '',
     }));
@@ -207,8 +197,20 @@ export class AnalyticsController {
     const scopeLabel = user.role === Role.PRINCIPAL_ADMIN
       ? 'Ámbito: toda la plataforma'
       : 'Ámbito: mi empresa + subcontratistas';
+    // Video columns only appear when something was actually tracked (BUG-050).
+    const showWatch = hasWatchData({
+      overviewAvgWatchPct: overview.avgWatchPct,
+      courseAvgWatchPcts: courses.map((c) => c.avgWatchPct),
+      learnerWatchSecs: learners.map((l) => l.totalWatchSec),
+    });
     const { renderAnalyticsPdf } = await import('./pdf');
-    const stream = renderAnalyticsPdf({ overview, courses, learners, scopeLabel });
+    const stream = renderAnalyticsPdf({
+      overview,
+      courses,
+      learners,
+      scopeLabel,
+      showWatch,
+    });
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', 'attachment; filename="reporte-procheck.pdf"');
     stream.pipe(res);

@@ -17,6 +17,7 @@ import {
 import { imageForCourse } from "@/lib/images";
 import { CourseImage } from "@/components/CourseImage";
 import { apiGet, apiPatch, apiPost } from "@/lib/api";
+import { getAccessToken } from "@/lib/session";
 import { cn } from "@/lib/cn";
 import { useToast } from "@/components/ui/Toast";
 
@@ -136,7 +137,7 @@ export default function CoursePlayerPage({
 
   useEffect(() => {
     if (typeof window !== "undefined") {
-      const token = window.localStorage.getItem("procheck_token");
+      const token = getAccessToken();
       if (!token) {
         router.replace(`/login?returnTo=/dashboard/courses/${id}`);
         return;

@@ -486,12 +486,17 @@ function AdminLibraryPageInner() {
           <label className="text-sm">
             <span className="block mb-1 text-ink-700">Precio (MXN)</span>
             <input
-              type="number"
-              min="0"
-              step="1"
+              type="text"
+              inputMode="decimal"
+              placeholder="0"
               disabled={form.isFree}
               value={form.price}
-              onChange={(e) => setForm({ ...form, price: e.target.value })}
+              onChange={(e) =>
+                setForm({
+                  ...form,
+                  price: e.target.value.replace(/[^\d.]/g, ""),
+                })
+              }
               className="w-full rounded-lg border border-line bg-white px-3 py-2 focus:outline-none focus:border-coral-500 disabled:bg-canvas-2 disabled:text-ink-400"
             />
           </label>

@@ -18,7 +18,11 @@ export const COURSE_INDUSTRIES = [
 ] as const;
 export type CourseIndustry = (typeof COURSE_INDUSTRIES)[number];
 
-export const COURSE_TIERS = ['basico', 'complementario'] as const;
+// Course levels. 'intermedio' is NOT hypothetical: NOM-009, NOM-033 and
+// NOM-161 are stored with it in production. It was missing here, so creating a
+// course at that level was rejected with a 400 while existing courses kept the
+// value — the API contract disagreed with the data (found while fixing BUG-058).
+export const COURSE_TIERS = ['basico', 'intermedio', 'complementario'] as const;
 export type CourseTier = (typeof COURSE_TIERS)[number];
 
 export class CreateCourseDto {

@@ -42,9 +42,12 @@ export class TtsController {
     } catch (e) {
       // eslint-disable-next-line no-console
       console.warn('[TtsController] synthesize failed:', (e as Error)?.message ?? e);
+      // The learner must never see a raw status code or a provider name.
+      // The client treats this as "narration unavailable" and falls back to
+      // the browser voice; the lesson itself is never blocked by audio.
       throw new HttpException(
-        'No pudimos generar el audio en este momento. Vuelve a intentarlo en unos minutos.',
-        HttpStatus.BAD_GATEWAY,
+        'La narración no está disponible en este momento.',
+        HttpStatus.SERVICE_UNAVAILABLE,
       );
     }
     if (!audio) {

@@ -1,12 +1,16 @@
 "use client";
 
 import { X } from "lucide-react";
-import { industries as allIndustries, type Industry } from "@/lib/course-types";
+import {
+  industries as allIndustries,
+  type Industry,
+  type CourseTier,
+} from "@/lib/course-types";
 
 export type DurationKey = "lt2" | "2-4" | "4-8" | "gt8";
 
 export type CourseFilterState = {
-  tiers: ("basico" | "complementario")[];
+  tiers: CourseTier[];
   duration: DurationKey | null;
   industries: Industry[];
   price: number;
@@ -49,7 +53,7 @@ export function CourseFilters({
       ? allIndustries.filter((i) => industries.includes(i.key))
       : allIndustries;
 
-  const toggleTier = (key: "basico" | "complementario") => {
+  const toggleTier = (key: CourseTier) => {
     const has = value.tiers.includes(key);
     onChange({
       ...value,

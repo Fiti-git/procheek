@@ -61,15 +61,27 @@ type FormState = {
   leadId: string;
   buyerName: string;
   package: string;
-  amount: number;
+  /** Kept as a string so an empty field stays empty instead of showing a 0. */
+  amount: string;
   vendedorId: string;
+};
+
+/**
+ * Keeps the amount as text so the field can be blank. Holding it as a number
+ * forced a literal "0" into the input, which made typed digits append to that
+ * leading zero ("012" instead of "12").
+ */
+const sanitizeAmount = (v: string) => {
+  const cleaned = v.replace(/[^\d.]/g, "");
+  const [whole, ...rest] = cleaned.split(".");
+  return rest.length ? `${whole}.${rest.join("").slice(0, 2)}` : whole;
 };
 
 const EMPTY_FORM: FormState = {
   leadId: "",
   buyerName: "",
   package: "basico",
-  amount: 0,
+  amount: "",
   vendedorId: "",
 };
 
@@ -148,7 +160,7 @@ function DealsPageInner() {
       toast({ title: "Cliente requerido", variant: "error" });
       return;
     }
-    if (!form.amount || form.amount <= 0) {
+    if (!(Number(form.amount) > 0)) {
       toast({ title: "Monto inválido", variant: "error" });
       return;
     }
@@ -188,7 +200,7 @@ function DealsPageInner() {
       leadId: d.leadId || "",
       buyerName: d.buyerName,
       package: d.package,
-      amount: Number(d.amount) || 0,
+      amount: d.amount == null ? "" : String(Number(d.amount)),
       vendedorId: d.vendedorId || "",
     });
   };
@@ -397,7 +409,9 @@ function DealsPageInner() {
                   ...f,
                   leadId: e.target.value,
                   buyerName: l ? l.companyName : f.buyerName,
-                  amount: l?.expectedAmount ? Number(l.expectedAmount) : f.amount,
+                  amount: l?.expectedAmount
+                    ? String(Number(l.expectedAmount))
+                    : f.amount,
                 }));
               }}
               className="w-full bg-white border border-line rounded-lg px-3.5 py-2.5 text-sm"
@@ -434,11 +448,13 @@ function DealsPageInner() {
           <div>
             <Label>Monto (MXN) *</Label>
             <Input
-              type="number"
+              type="text"
+              inputMode="decimal"
               value={form.amount}
               onChange={(e) =>
-                setForm({ ...form, amount: Number(e.target.value) || 0 })
+                setForm({ ...form, amount: sanitizeAmount(e.target.value) })
               }
+              placeholder="0"
             />
           </div>
           <div className="flex justify-end gap-2 pt-2">
@@ -513,14 +529,16 @@ function DealsPageInner() {
             <div>
               <Label>Monto (MXN)</Label>
               <Input
-                type="number"
+                type="text"
+                inputMode="decimal"
                 value={editForm.amount}
                 onChange={(e) =>
                   setEditForm({
                     ...editForm,
-                    amount: Number(e.target.value) || 0,
+                    amount: sanitizeAmount(e.target.value),
                   })
                 }
+                placeholder="0"
               />
               <p className="mt-1 text-xs text-ink-500">
                 Al modificar el monto se recalculará la comisión.

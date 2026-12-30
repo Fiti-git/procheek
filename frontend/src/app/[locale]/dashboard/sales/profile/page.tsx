@@ -22,6 +22,9 @@ function VendorProfilePageInner() {
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [specialtyInput, setSpecialtyInput] = useState("");
+  // The quota is held as text so an unset quota shows an empty field instead
+  // of a literal 0, which made typed digits read as "050000".
+  const [quotaMonthly, setQuotaMonthly] = useState("");
   const user = typeof window !== "undefined" ? getCurrentUser() : null;
 
   useEffect(() => {
@@ -29,6 +32,7 @@ function VendorProfilePageInner() {
       try {
         const d = await apiGet<VendorProfile>("/sales/vendor-profile/me");
         setProfile(d);
+        setQuotaMonthly(d.quotaMonthly ? String(d.quotaMonthly) : "");
       } catch (e) {
         const msg = (e as Error).message || "";
         if (/not found|404/i.test(msg)) {
@@ -61,7 +65,7 @@ function VendorProfilePageInner() {
         bio: profile.bio || "",
         specialties: profile.specialties || [],
       };
-      if (isAdmin) payload.quotaMonthly = Number(profile.quotaMonthly) || 0;
+      if (isAdmin) payload.quotaMonthly = Number(quotaMonthly) || 0;
       await apiPatch(`/sales/vendor-profile/${profile.userId}`, payload);
       setToast("Perfil actualizado.");
     } catch (e) {
@@ -112,10 +116,19 @@ function VendorProfilePageInner() {
             <div>
               <Label>Cuota mensual (MXN)</Label>
               <Input
-                type="number"
-                min={0}
-                value={profile?.quotaMonthly ?? 0}
-                onChange={(e) => set("quotaMonthly", Number(e.target.value) || 0)}
+                type="text"
+                inputMode="decimal"
+                value={quotaMonthly}
+                onChange={(e) => {
+                  const cleaned = e.target.value.replace(/[^\d.]/g, "");
+                  const [whole, ...rest] = cleaned.split(".");
+                  setQuotaMonthly(
+                    rest.length
+                      ? `${whole}.${rest.join("").slice(0, 2)}`
+                      : whole,
+                  );
+                }}
+                placeholder="0"
                 disabled={!profile || !isAdmin}
               />
               {!isAdmin && (

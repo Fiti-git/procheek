@@ -4,6 +4,7 @@ import * as React from "react";
 import { Download, FileText, ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { useToast } from "@/components/ui/Toast";
+import { getFreshAccessToken } from "@/lib/api";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000/api";
 
@@ -36,10 +37,9 @@ export function ReportsExport() {
   const download = async (path: string, file: string) => {
     setBusy(path);
     try {
-      const token =
-        typeof window !== "undefined"
-          ? window.localStorage.getItem("procheck_token")
-          : null;
+      // Renew first when the access token is near expiry, so a long reporting
+      // session can still download (BUG-059).
+      const token = await getFreshAccessToken();
       const res = await fetch(`${API_URL}/analytics/${path}`, {
         headers: token ? { Authorization: `Bearer ${token}` } : {},
       });
